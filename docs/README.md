@@ -1,6 +1,6 @@
 # Fortinet Auto-Login Documentation Index
 
-Welcome to the technical documentation for **Fortinet Auto-Login** (`autologin`), a high-performance, resilient, cross-platform CLI and background daemon written in Rust.
+Welcome to the technical documentation for **Fortinet Auto-Login** (`autologin`), a high-performance, resilient, cross-platform CLI and background daemon written in Go.
 
 ---
 
@@ -13,8 +13,8 @@ Welcome to the technical documentation for **Fortinet Auto-Login** (`autologin`)
 | **[FORTINET_PROTOCOL.md](FORTINET_PROTOCOL.md)** | Reverse engineering findings on FortiGate captive portal mechanics, magic tokens, session lifecycle, and keepalive probes. |
 | **[CAMPUS_CUSTOMIZATION.md](CAMPUS_CUSTOMIZATION.md)** | Multi-campus configuration guide, custom portal gateways/ports, and primary/fallback connectivity endpoints. |
 | **[CROSS_PLATFORM_DAEMON.md](CROSS_PLATFORM_DAEMON.md)** | Daemon mode and OS background service integration on macOS (`launchd`), Linux (`systemd`), and Windows (`Task Scheduler`). |
-| **[WARP_AUTO_ROTATION.md](WARP_AUTO_ROTATION.md)** | Intelligent Cloudflare WARP circumvention engine, UDP blackhole detection, and Anycast rotation algorithms. |
-| **[TESTING_AND_QA.md](TESTING_AND_QA.md)** | Test discovery, automated test suites (31 tests), Docker container verification, and quality gates. |
+| **[WARP_AUTO_ROTATION.md](WARP_AUTO_ROTATION.md)** | Cloudflare WARP evasion engine: why MASQUE is blocked by FortiGate SNI DPI, forced WireGuard mode, UDP blackhole detection, and 72-endpoint Anycast rotation. |
+| **[TESTING_AND_QA.md](TESTING_AND_QA.md)** | Go test architecture (57 tests, 6 benchmarks), Docker/Wine verification scripts, and CI quality gates. |
 
 ---
 

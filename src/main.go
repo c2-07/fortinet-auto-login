@@ -243,6 +243,7 @@ func main() {
 		}
 		defer procLock.Release()
 		if !FixAndConnectWarp() {
+			procLock.Release()
 			os.Exit(1)
 		}
 		return
@@ -300,6 +301,8 @@ func main() {
 		}
 		if !logout() {
 			logf("\033[31m[FAIL]\033[0m   Logout failed")
+			procLock.Release()
+			os.Exit(1)
 		}
 		return
 	}
@@ -324,6 +327,7 @@ func main() {
 		logPath := getLogFilePath()
 		f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 		if err == nil {
+			defer f.Close()
 			logOut = io.MultiWriter(os.Stdout, &ansiFilterWriter{w: f})
 		}
 
@@ -349,7 +353,7 @@ func main() {
 	}
 	if lockErr != nil {
 		logf("\033[31m[FAIL]\033[0m   Could not acquire lock: %v", lockErr)
-		return
+		os.Exit(1)
 	}
 	defer procLock.Release()
 
@@ -366,5 +370,7 @@ func main() {
 	}
 	if !success {
 		logf("\033[31m[FAIL]\033[0m   Auth failed")
+		procLock.Release()
+		os.Exit(1)
 	}
 }

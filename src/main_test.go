@@ -71,6 +71,12 @@ func TestFlags(t *testing.T) {
 			wantStdout: "Background service:",
 			wantExit:   0,
 		},
+		{
+			name:       "invalid flag exits 2",
+			args:       []string{"-definitely-not-a-flag"},
+			wantStderr: "flag provided but not defined",
+			wantExit:   2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -123,12 +129,14 @@ func TestNetworkAndDaemonFlags(t *testing.T) {
 		name       string
 		args       []string
 		wantStdout string
+		wantExit   int
 		killAfter  time.Duration
 	}{
 		{
-			name:       "logout mode",
+			name:       "logout mode fails with exit 1 when unreachable",
 			args:       []string{"-logout"},
 			wantStdout: "No session. Using random magic.",
+			wantExit:   1,
 		},
 		{
 			name:       "keepalive mode consolidated",
@@ -152,12 +160,12 @@ func TestNetworkAndDaemonFlags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := exec.Command(binPath, tt.args...)
-			// Use an invalid proxy to fail real network requests instantly
+			// Point portal and check URLs at an unused local port so tests never hit a real campus gateway
 			cmd.Env = append(os.Environ(),
 				"HOME="+fakeHome,
 				"USERPROFILE="+fakeHome,
-				"http_proxy=http://127.0.0.1:1",
-				"https_proxy=http://127.0.0.1:1",
+				"FORTINET_PORTAL_HOST=127.0.0.1:1",
+				"FORTINET_CHECK_URL=http://127.0.0.1:1/generate_204",
 			)
 
 			var stdout bytes.Buffer
@@ -174,10 +182,17 @@ func TestNetworkAndDaemonFlags(t *testing.T) {
 				}
 				_ = cmd.Wait()
 			} else {
-				if err := cmd.Run(); err != nil {
-					if _, ok := err.(*exec.ExitError); !ok {
+				err := cmd.Run()
+				exitCode := 0
+				if err != nil {
+					if exitErr, ok := err.(*exec.ExitError); ok {
+						exitCode = exitErr.ExitCode()
+					} else {
 						t.Fatalf("failed to run %s: %v", binPath, err)
 					}
+				}
+				if exitCode != tt.wantExit {
+					t.Errorf("got exit code %d, want %d\nOutput: %s", exitCode, tt.wantExit, stdout.String())
 				}
 			}
 

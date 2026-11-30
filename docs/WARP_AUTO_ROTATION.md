@@ -1,16 +1,38 @@
 # Cloudflare WARP Auto-Rotation & Evasion Engine
 
-This document details the reverse engineering, architecture, and implementation of the **Cloudflare WARP Auto-Rotation Engine** in `autologin -warp`, designed to bypass enterprise firewall DPI blocks and UDP blackholes.
+This document details the reverse engineering, architecture, and implementation of the **Cloudflare WARP Auto-Rotation Engine** (`src/warp.go`, invoked via `autologin -warp`), designed to establish a working Cloudflare WARP tunnel on enterprise and campus networks protected by Fortinet FortiGate firewalls.
 
 ---
 
-## 1. Problem Statement: The UDP Blackhole Effect
+## 1. Problem Statement: FortiGate DPI, SNI Filtering & UDP Blackholes
 
-On corporate and university campus networks protected by Fortinet FortiGate firewalls:
+On campus and enterprise networks protected by Fortinet FortiGate firewalls, Cloudflare WARP fails in **two distinct ways** depending on the tunnel protocol:
 
-1. **Protocol Censorship / DPI**: The firewall's Deep Packet Inspection engines detect standard WireGuard / WARP protocol headers over default UDP port `2408`.
-2. **Silent Packet Dropping (The UDP Blackhole)**: Rather than sending an explicit TCP RST or ICMP Port Unreachable packet, the firewall silently discards outgoing UDP packets directed to known Cloudflare edge endpoints.
-3. **The False-Positive Trap**: Because UDP is a connectionless protocol, the Cloudflare WARP client (`warp-svc` / `warp-cli`) marks the connection as **"Connected"** as soon as it binds local sockets. The operating system updates its default route to point to the `utun` / `wg0` virtual interface. However, because packets are swallowed by the firewall, all DNS resolutions and web requests hang indefinitely.
+### 1.1 Why MASQUE Fails Completely (SNI-Based DPI)
+
+Modern Cloudflare WARP clients (`warp-cli 2026.x+`) default to the **MASQUE** protocol over HTTP/3 (QUIC/UDP on `443`, `500`, `1701`, `4500`, `4443`, `8443`, `8095`) with HTTP/2 fallback over TCP `443`, targeting Cloudflare's MASQUE Anycast pools (`162.159.198.0/24` for Consumer WARP and `162.159.197.0/24` for Zero Trust).
+
+Empirical testing on a FortiGate campus network confirmed why **no MASQUE configuration succeeds** with the official client:
+
+1. **Not IP-Blocked**: Raw TCP connections to `162.159.198.x:443`, `162.159.197.x:443`, and `188.114.96.x:443` succeed immediately, and TLS 1.3 + HTTP/2 handshakes complete normally when a benign SNI (e.g., `www.cloudflare.com`) is sent to those exact IPs.
+2. **SNI-Based DPI Drop**: Both MASQUE HTTP/3 (`warp_edge::h3_tun`) and MASQUE HTTP/2 (`warp_edge::h2_tun`) emit the hardcoded plaintext TLS SNI **`consumer-masque.cloudflareclient.com`** (without ECH). FortiGate's SSL/Application Control inspects the `ClientHello` / QUIC Initial and silently drops the handshake across **every** transport mode (`h3-with-h2-fallback`, `h3-only`, `h2-only`), both Post-Quantum (PQ) and non-PQ handshakes, and all MASQUE ingress ports.
+3. **Connectivity-Check Reset**: WARP's internal connectivity check to `https://engage.cloudflareclient.com/cdn-cgi/trace` is also terminated by FortiGate (`Connection reset by peer`), preventing the client from staying connected unless connectivity checks are disabled.
+
+| Target IP:443 | TLS SNI Sent | Observed FortiGate Behavior |
+| :--- | :--- | :--- |
+| `162.159.198.2` | `www.cloudflare.com` | TLS 1.3 + ALPN `h2` succeeds |
+| `162.159.198.2` | `consumer-masque.cloudflareclient.com` | TCP connects, TLS `ClientHello` silently dropped (timeout) |
+| `162.159.197.1` | `www.cloudflare.com` | TLS 1.3 + ALPN `h2` → `HTTP/2 200` |
+| `162.159.197.1` | `consumer-masque.cloudflareclient.com` | TCP connects, TLS `ClientHello` silently dropped (timeout) |
+| `188.114.96.1` | `www.cloudflare.com` | TLS 1.3 + ALPN `h2` → `HTTP/2 200` |
+| `188.114.96.1` | `consumer-masque.cloudflareclient.com` | TCP connects, TLS `ClientHello` silently dropped (timeout) |
+
+### 1.2 Why Default WireGuard Fails (The UDP Blackhole Effect)
+
+Switching to **WireGuard** eliminates plaintext TLS SNI completely (WireGuard sends raw Noise-protocol UDP packets), but default WireGuard still hits a second trap:
+
+1. **Default Port Blocking**: FortiGate silently drops WireGuard UDP packets on default port `2408` to standard endpoints (e.g., `162.159.192.9:2408`).
+2. **The False-Positive Trap**: Because UDP is connectionless, `warp-cli status` reports **`Connected`** as soon as the `utun` / `wg0` interface binds—even when `warp-cli tunnel stats` shows `Received: 0B`. All DNS lookups and HTTP traffic hang indefinitely.
 
 ```mermaid
 sequenceDiagram
@@ -20,111 +42,163 @@ sequenceDiagram
     participant Firewall as FortiGate Firewall
     participant CF as Cloudflare Anycast Edge
 
-    Client->>OS: Route all traffic through utun virtual interface
-    Client->>Firewall: Outbound WireGuard packets (UDP:2408 to 162.159.192.1)
-    Firewall--xCF: [DPI Drop] Silently drops packets (Blackhole)
-    Note over Client,OS: WARP CLI reports "Status: Connected"<br/>Internet is 100% dead (DNS/HTTP time out)
+    alt Default Protocol: MASQUE (H3 UDP / H2 TCP)
+        Client->>Firewall: TLS/QUIC ClientHello (SNI: consumer-masque.cloudflareclient.com)
+        Firewall--xCF: [SNI DPI Drop] Silently drops handshake on all ports
+        Note over Client: Stuck in "Performing happy eyeballs" -> Fails
+    else Default WireGuard (UDP:2408)
+        Client->>OS: Route traffic through utun virtual interface
+        Client->>Firewall: WireGuard packets (UDP:2408 to 162.159.192.x)
+        Firewall--xCF: [UDP Blackhole] Silently drops packets (Received: 0B)
+        Note over Client,OS: WARP CLI reports "Connected"<br/>Internet is 100% dead (DNS/HTTP time out)
+    end
 ```
 
 ---
 
-## 2. Solution: Multi-Port Anycast Auto-Rotation
+## 2. Solution: Forced WireGuard + Multi-Port Anycast Auto-Rotation
 
-To defeat UDP filtering, `autologin -warp` implements an automated rotation algorithm that pairs Cloudflare Anycast edge IP ranges with alternative ports commonly whitelisted by enterprise firewalls for legacy VPN tunnels (such as IPsec and L2TP).
+Because WireGuard has no plaintext TLS SNI, `autologin -warp` explicitly switches WARP out of MASQUE into WireGuard, disables WARP's blocked internal connectivity check, and rotates across Cloudflare WireGuard Anycast IPs and firewall-friendly UDP ports until **live end-to-end HTTP traffic** succeeds.
 
-### 2.1 The 72-Endpoint Candidate Matrix
+### 2.1 Pre-Flight WARP Configuration (`src/warp.go`)
 
-Cloudflare operates Anycast edge routers that accept WireGuard encapsulation across multiple IP pools and alternative UDP ports:
+Before rotating endpoints, `FixAndConnectWarp()` prepares the WARP daemon:
 
-#### Anycast IP Pools (12 Primary Subnets)
-- `162.159.192.0/24` (Pool 1: `162.159.192.1` – `162.159.192.10`)
-- `162.159.193.0/24` (Pool 2: `162.159.193.1` – `162.159.193.10`)
-- `162.159.195.0/24` (Pool 3: `162.159.195.1` – `162.159.195.10`)
-- `188.114.96.0/24`  (Pool 4: `188.114.96.1` – `188.114.96.10`)
-- `188.114.97.0/24`  (Pool 5: `188.114.97.1` – `188.114.97.10`)
-- `188.114.98.0/24`  (Pool 6: `188.114.98.1` – `188.114.98.10`)
-- `188.114.99.0/24`  (Pool 7: `188.114.99.1` – `188.114.99.10`)
-- Additional Anycast clusters (`162.159.204.x`, `162.159.205.x`, etc.)
+1. **Fortinet Detection & Portal Auth**: Runs `DetectFortinetNetwork()`. If a Fortinet captive portal is unauthenticated, automatically logs in first so the portal doesn't block tunnel setup.
+2. **Disable Blocked Connectivity Check**: Inspects `warp-cli settings list`; if internal connectivity checks are enabled, executes `warp-cli debug connectivity-check disable` and records `connectivity_check_was_enabled: true` in `~/.fortinet-autologin/warp_state.json` so `-warp-disconnect` / `-uninstall` can restore it later.
+3. **Force WireGuard Protocol**: Executes `warp-cli tunnel protocol set WireGuard` to override the `MASQUE` default on modern `warp-cli` releases.
 
-#### Evasion Ports (6 Ports)
+### 2.2 The 72-Endpoint Candidate Matrix
+
+`src/warp.go` generates **72 WireGuard candidates** from **12 Cloudflare Anycast IPs** across 7 `/24` subnets paired with **6 UDP evasion ports**:
+
+#### Anycast IP Pools (12 IPs across 7 Subnets)
+- `162.159.192.0/24`: `162.159.192.1`, `162.159.192.2`, `162.159.192.3`
+- `162.159.193.0/24`: `162.159.193.1`, `162.159.193.2`
+- `162.159.195.0/24`: `162.159.195.1`
+- `188.114.96.0/24`: `188.114.96.1`, `188.114.96.2`
+- `188.114.97.0/24`: `188.114.97.1`, `188.114.97.2`
+- `188.114.98.0/24`: `188.114.98.1`
+- `188.114.99.0/24`: `188.114.99.1`
+
+#### WireGuard Evasion Ports (6 UDP Ports)
 | Port | Protocol Association | Firewall Behavior |
 | :---: | :--- | :--- |
-| **500** | IPsec IKE | Universally allowed across enterprise firewalls for legacy corporate VPNs. |
-| **4500** | IPsec NAT-Traversal | Whitelisted across virtually all institutional firewalls. |
-| **1701** | L2TP | Often left unrestricted for backwards VPN compatibility. |
-| **80** | HTTP | Rarely subject to UDP protocol blocks when UDP is permitted. |
-| **443** | HTTPS / QUIC | Frequently whitelisted for HTTP/3 and QUIC traffic. |
-| **2408** | Default WARP | Standard port (tested as baseline). |
+| **500** | IPsec IKE | Widely permitted across enterprise firewalls for legacy VPNs (verified working with `188.114.96.1:500`). |
+| **4500** | IPsec NAT-Traversal | Commonly whitelisted alongside UDP `500`. |
+| **1701** | L2TP | Often left unrestricted for legacy VPN compatibility. |
+| **854** | Alternate WireGuard | Non-standard Cloudflare WARP ingress port that avoids port-`2408` signatures. |
+| **880** | Alternate WireGuard | Non-standard Cloudflare WARP ingress port. |
+| **890** | Alternate WireGuard | Non-standard Cloudflare WARP ingress port. |
 
-**Combinatorial Space**: 12 IP pools × 6 ports = **72 candidate combinations**.
+#### Priority Ordering
+Six high-probability endpoints are always tested **first** before shuffling the remaining 66 combinations:
+1. `162.159.192.1:500`
+2. `162.159.192.1:4500`
+3. `162.159.193.1:500`
+4. `162.159.193.1:4500`
+5. `188.114.96.1:500`
+6. `188.114.97.1:4500`
 
 ---
 
-## 3. Rotation & Verification Algorithm
+## 3. Rotation, Verification & Recovery Algorithm
 
 ```mermaid
 flowchart TD
-    Start([autologin -warp]) --> Generate[Generate & Shuffle 72 Candidates]
-    Generate --> Select[Select Next Candidate: IP:Port]
-    Select --> SetEndpoint[warp-cli set-custom-endpoint IP:Port]
-    SetEndpoint --> Connect[warp-cli connect]
-    Connect --> Reachability{True Reachability Probe: HTTP GET via tunnel}
-    
-    Reachability -- "Success: HTTP 200/204" --> Success([Lock Active Endpoint & Complete])
-    Reachability -- "Timeout / Blackholed" --> Disconnect[warp-cli disconnect]
-    
-    Disconnect --> ResetCheck{Failed > 4 times?}
-    ResetCheck -- Yes --> DHCPReset[Automated Wi-Fi / DHCP Routing Reset]
-    ResetCheck -- No --> Select
-    DHCPReset --> Select
+    Start([autologin -warp]) --> PreFlight["Disable connectivity-check &<br/>warp-cli tunnel protocol set WireGuard"]
+    PreFlight --> Existing{"Already Connected &<br/>live HTTP OK?"}
+    Existing -- Yes --> Done([Keep Active Tunnel])
+    Existing -- No --> Generate["Build 72 Candidates<br/>(6 Priority + 66 Shuffled)"]
+    Generate --> Budget{"Within 60s<br/>rotation budget?"}
+
+    Budget -- Yes --> SetEP["warp-cli tunnel endpoint set IP:Port<br/>warp-cli connect"]
+    SetEP --> StatsCheck["Poll status & tunnel stats<br/>(check Received != 0B)"]
+    StatsCheck --> Probe{"3s Live HTTP Probe<br/>(1.1.1.1 / Firefox / Cloudflare 204)"}
+    Probe -- Pass --> Done
+    Probe -- "Fail / Blackholed" --> Disc["warp-cli disconnect"]
+    Disc --> Budget
+
+    Budget -- Exhausted --> RotateKeys["warp-cli tunnel rotate-keys<br/>Retry 162.159.192.1:500"]
+    RotateKeys --> KeyOK{"Live HTTP OK?"}
+    KeyOK -- Yes --> Done
+    KeyOK -- No --> WiFiCycle["Cycle Wi-Fi (DHCP & NAT Reset)<br/>Re-auth Portal & Retry 3 Endpoints"]
+    WiFiCycle --> RecOK{"Live HTTP OK?"}
+    RecOK -- Yes --> Done
+    RecOK -- No --> Reset["Reset WARP endpoint, protocol &<br/>connectivity-check settings"]
 ```
 
 ### Key Execution Stages
 
-1. **Intelligent Endpoint Sampling**:
-   - `autologin` shuffles the candidate matrix, prioritizing high-probability ports (`500` and `4500`) across disparate IP pools.
-2. **Active Reachability Probing**:
-   - Instead of checking `warp-cli status`, `autologin` dispatches real HTTP requests to the probe endpoints (`http://detectportal.firefox.com/success.txt` and fallbacks) through the newly established tunnel.
-   - A strict **3-second timeout** prevents long terminal hangs.
-3. **Blackhole Detection**:
-   - If the HTTP probe fails or times out within 3 seconds, `autologin` flags the endpoint as blackholed:
-     ```text
-     [WARN]   Endpoint 162.159.192.1:500 connected to tunnel but internet is unreachable (UDP blackholed).
-     ```
-   - It immediately tears down the tunnel (`warp-cli disconnect`) and proceeds to the next candidate.
-4. **Automated Wi-Fi / Network Stack Recovery**:
-   - Repeated virtual adapter binding can occasionally pollute local routing tables or stale DNS resolvers. If 4 consecutive candidates fail, `autologin` triggers an interface DHCP refresh to restore clean routing before continuing.
-5. **Session Lock**:
-   - Upon finding a working endpoint (e.g. `162.159.192.1:4500`), `autologin` outputs the success banner and preserves the configuration.
+1. **Connection & Receive-Byte Polling (`warp-cli status` + `warp-cli tunnel stats`)**:
+   - After `warp-cli connect`, `autologin` polls `warp-cli status` up to 10 times (800 ms apart) and checks `warp-cli tunnel stats`. As soon as `Connected` reports non-zero `Received:` bytes, it immediately proceeds to HTTP probing; if `Received: 0B` persists through 6 polls (~4.8 s), it still proceeds to HTTP probing so endpoints that require outbound traffic to finish the WireGuard handshake are tested before being marked blackholed.
+2. **Active 3-Probe HTTP Verification (`testInternetConnectivity`, 3s timeout)**:
+   - Does not trust `warp-cli status` alone. Runs a sequential 3-probe check with redirects disabled:
+     1. `https://1.1.1.1/cdn-cgi/trace` (expects HTTP `200`, bypasses DNS issues)
+     2. `http://detectportal.firefox.com/success.txt` (expects HTTP `200` **and** exact body `"success"` to prevent captive-portal 200 false positives)
+     3. `https://cp.cloudflare.com/generate_204` (expects HTTP `204`)
+3. **Bounded Rotation Budget (`60s`)**:
+   - Sweeping stops once `warpRotationBudget` (60 seconds) elapses so the CLI never hangs indefinitely on an offline network.
+4. **Cryptographic Key Rotation Fallback**:
+   - If the rotation budget finishes without a working endpoint, `autologin` rotates the WireGuard keypair via `warp-cli tunnel rotate-keys` and retries `162.159.192.1:500`.
+5. **Automated Cross-Platform Wi-Fi Cycle Recovery (`CycleWiFi`)**:
+   - If traffic remains blackholed (e.g., due to a stale FortiGate NAT/session table entry), `autologin` disconnects WARP, toggles the Wi-Fi adapter off for 2 seconds and back on (`networksetup -setairportpower` on macOS, `nmcli` / `rfkill` on Linux, PowerShell `Disable-NetAdapter` / `netsh` on Windows), waits 6 seconds for DHCP, re-authenticates with the Fortinet captive portal if needed, and retries `162.159.192.1:500`, `162.159.192.1:4500`, and `162.159.193.1:500`.
+6. **Clean State Restoration (`resetWarpSettings`)**:
+   - On failure, `-warp-disconnect`, or `-uninstall`, `autologin` runs:
+     - `warp-cli tunnel endpoint reset`
+     - `warp-cli tunnel protocol reset`
+     - `warp-cli debug connectivity-check enable` (if it was enabled prior to `-warp`, tracked via `~/.fortinet-autologin/warp_state.json`)
 
 ---
 
 ## 4. Usage Commands
 
 ### Connect WARP with Auto-Rotation
+> Always run `autologin -warp-disconnect` first if a stale or blocked WARP tunnel is active, as a blackholed tunnel can hide the Fortinet captive portal from detection.
+
 ```bash
+autologin -warp-disconnect
 autologin -warp
 ```
+
 *Sample Output:*
 ```text
 [DETECT] Checking network environment and Fortinet presence...
-[OK]     Fortinet network detected (Gateway: 192.168.55.253:1003)
+[OK]     Fortinet network detected (Gateway: 192.168.55.253)
+[OK]     WARP internal connectivity check is already disabled.
 [WARP]   Initializing intelligent Cloudflare WARP auto-rotation...
-         Generated 72 candidate endpoint combinations across 12 Anycast IP pools
-[WARP]   Testing endpoint [1/8]: 162.159.192.1:500...
-         Verifying internet reachability through 162.159.192.1:500...
+  Generated 72 candidate endpoint combinations across 12 Anycast IP pools (budget: 1m0s)
+[WARP]   Testing endpoint [1/72]: 162.159.192.1:500...
+  Verifying internet reachability through 162.159.192.1:500...
 [WARN]   Endpoint 162.159.192.1:500 connected to tunnel but internet is unreachable (UDP blackholed).
-[WARP]   Testing endpoint [2/8]: 162.159.192.1:4500...
-         Verifying internet reachability through 162.159.192.1:4500...
-[OK]     Success! Connected to Cloudflare WARP via 162.159.192.1:4500 (Internet verified active)
+[WARP]   Testing endpoint [5/72]: 188.114.96.1:500...
+  Verifying internet reachability through 188.114.96.1:500...
+[OK]     Success! Connected to Cloudflare WARP via 188.114.96.1:500 (Internet verified active)
 ```
 
-### Disconnect WARP & Restore Native Network Routing
+### Disconnect WARP & Restore Native Network Settings
 ```bash
 autologin -warp-disconnect
 ```
+
 *Sample Output:*
 ```text
-[WARP]   Disconnecting Cloudflare WARP and restoring native network routing...
-[OK]     WARP disconnected. Native campus network routing restored.
+[WARP]   Disconnecting Cloudflare WARP...
+[OK]     Cloudflare WARP disconnected and default WARP settings restored.
 ```
+
+---
+
+## 5. Split-Tunneling & Safe Testing Tips (`warp-cli`)
+
+* **Exclude Specific Domains (Consumer WARP)**: Cloudflare WARP on macOS/Linux/Windows does not support per-application split tunneling, only domain or IP exclusions. To keep specific developer tools or APIs outside the WARP tunnel:
+  ```bash
+  warp-cli tunnel host add example.googleapis.com
+  warp-cli tunnel host list
+  ```
+* **Isolated SOCKS5 Testing (`proxy` mode)**: To test WARP endpoints without modifying OS-wide routing or DNS:
+  ```bash
+  warp-cli mode proxy
+  curl --max-time 5 --proxy socks5h://127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace
+  ```
+  Switch back to full system tunneling with `warp-cli mode warp`.

@@ -22,6 +22,9 @@ var cmdRunner = func(name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
+// cycleWiFiFunc toggles Wi-Fi for WARP recovery, overrideable in tests.
+var cycleWiFiFunc = CycleWiFi
+
 // warpRotationBudget caps total time spent sweeping Anycast endpoints in -warp.
 var warpRotationBudget = 60 * time.Second
 
@@ -29,6 +32,7 @@ var warpRotationBudget = 60 * time.Second
 // and -uninstall can restore the user's prior configuration.
 type warpState struct {
 	ConnectivityCheckWasEnabled bool `json:"connectivity_check_was_enabled"`
+	ProtocolChangedToWireGuard  bool `json:"protocol_changed_to_wireguard"`
 }
 
 func warpStateFilePath() string {
@@ -55,32 +59,26 @@ func clearWarpState() {
 	_ = os.Remove(warpStateFilePath())
 }
 
-// Comprehensive Cloudflare WARP Anycast IP pools
+// Officially documented Cloudflare WARP WireGuard IPv4 ingress pools:
+// - 162.159.192.0/24: Consumer WARP (1.1.1.1 with WARP)
+// - 162.159.193.0/24: Cloudflare One / Zero Trust WARP (WireGuard)
 var warpAnycastIPs = []string{
 	"162.159.192.1",
 	"162.159.192.2",
 	"162.159.192.3",
 	"162.159.193.1",
 	"162.159.193.2",
-	"162.159.195.1",
-	"188.114.96.1",
-	"188.114.96.2",
-	"188.114.97.1",
-	"188.114.97.2",
-	"188.114.98.1",
-	"188.114.99.1",
+	"162.159.193.3",
 }
 
-// Ports accepted by Cloudflare WARP that evade firewall blocks.
-// 500 & 4500 are IPsec VPN standard ports (whitelisted for enterprise VPNs).
-// 1701 is L2TP, and 854/880/890 are alternate WireGuard ports.
+// Officially documented Cloudflare WARP WireGuard UDP ports.
+// 500 & 4500 are IPsec fallback ports (often whitelisted on enterprise firewalls),
+// 1701 is the L2TP fallback port, and 2408 is the default WireGuard port.
 var warpPorts = []string{
 	"500",
 	"4500",
 	"1701",
-	"854",
-	"880",
-	"890",
+	"2408",
 }
 
 var highPriorityWARPEndpoints = []string{
@@ -88,8 +86,8 @@ var highPriorityWARPEndpoints = []string{
 	"162.159.192.1:4500",
 	"162.159.193.1:500",
 	"162.159.193.1:4500",
-	"188.114.96.1:500",
-	"188.114.97.1:4500",
+	"162.159.192.1:1701",
+	"162.159.193.1:1701",
 }
 
 func generateCandidateEndpoints() []string {
@@ -233,10 +231,11 @@ func recoverViaWiFiCycle() bool {
 	_, _ = cmdRunner("warp-cli", "disconnect")
 	time.Sleep(500 * time.Millisecond)
 
-	if !CycleWiFi() {
+	if !cycleWiFiFunc() {
+		resetWarpSettings()
 		logf("\033[33m[INFO]\033[0m   Could not toggle Wi-Fi automatically (permission or OS restriction).")
-		logf("         Please toggle Wi-Fi OFF and ON in system settings to refresh your DHCP IP,")
-		logf("         then re-run './autologin' and './autologin -warp'.")
+		logf("         Default WARP settings have been restored. Please toggle Wi-Fi OFF and ON in system settings,")
+		logf("         then re-run 'autologin' and 'autologin -warp'.")
 		return false
 	}
 
@@ -330,8 +329,61 @@ func ensureWarpConnectivityCheckDisabled() bool {
 		logf("\033[33m[WARN]\033[0m   Failed to disable WARP connectivity check: %v (%s)", disErr, strings.TrimSpace(string(disOut)))
 		return false
 	}
-	saveWarpState(warpState{ConnectivityCheckWasEnabled: true})
+	state := loadWarpState()
+	state.ConnectivityCheckWasEnabled = true
+	saveWarpState(state)
 	logf("\033[32m[OK]\033[0m     WARP internal connectivity check disabled successfully.")
+	return true
+}
+
+// isWarpProtocolWireGuard inspects warp-cli settings output to determine
+// whether the tunnel protocol is currently configured to WireGuard.
+func isWarpProtocolWireGuard(output string) (isWireGuard bool, found bool) {
+	for _, line := range strings.Split(output, "\n") {
+		lower := strings.ToLower(strings.TrimSpace(line))
+		clean := strings.ReplaceAll(lower, "\"", "")
+		clean = strings.ReplaceAll(clean, ",", "")
+
+		if strings.Contains(clean, "tunnel protocol") || strings.Contains(clean, "tunnel_protocol") || strings.Contains(clean, "tunnel-protocol") {
+			sep := strings.LastIndexAny(clean, ":=")
+			if sep == -1 {
+				continue
+			}
+			val := strings.TrimSpace(clean[sep+1:])
+			if strings.Contains(val, "wireguard") {
+				return true, true
+			}
+			if val != "" {
+				return false, true
+			}
+		}
+	}
+	return false, false
+}
+
+// ensureWarpWireGuardProtocol checks whether WARP is already using WireGuard.
+// If not, it switches the protocol to WireGuard and records the change so
+// resetWarpSettings can restore it later without clobbering a pre-existing
+// user WireGuard preference.
+func ensureWarpWireGuardProtocol() bool {
+	out, err := cmdRunner("warp-cli", "settings", "list")
+	if err == nil {
+		if isWG, found := isWarpProtocolWireGuard(string(out)); found && isWG {
+			logf("\033[32m[OK]\033[0m     WARP tunnel protocol is already set to WireGuard.")
+			return true
+		}
+	}
+
+	logf("\033[36m[WARP]\033[0m   Setting WARP tunnel protocol to WireGuard...")
+	setOut, setErr := cmdRunner("warp-cli", "tunnel", "protocol", "set", "WireGuard")
+	if setErr != nil {
+		logf("\033[33m[WARN]\033[0m   Failed to set WARP tunnel protocol to WireGuard: %v (%s)", setErr, strings.TrimSpace(string(setOut)))
+		return false
+	}
+	state := loadWarpState()
+	state.ProtocolChangedToWireGuard = true
+	saveWarpState(state)
+	logf("\033[32m[OK]\033[0m     WARP tunnel protocol set to WireGuard successfully.")
 	return true
 }
 
@@ -339,9 +391,14 @@ func ensureWarpConnectivityCheckDisabled() bool {
 // overrides applied by FixAndConnectWarp so WARP behaves normally off campus.
 func resetWarpSettings() {
 	_, _ = cmdRunner("warp-cli", "tunnel", "endpoint", "reset")
-	_, _ = cmdRunner("warp-cli", "tunnel", "protocol", "reset")
-	if loadWarpState().ConnectivityCheckWasEnabled {
+	state := loadWarpState()
+	if state.ProtocolChangedToWireGuard {
+		_, _ = cmdRunner("warp-cli", "tunnel", "protocol", "reset")
+	}
+	if state.ConnectivityCheckWasEnabled {
 		_, _ = cmdRunner("warp-cli", "debug", "connectivity-check", "enable")
+	}
+	if state.ProtocolChangedToWireGuard || state.ConnectivityCheckWasEnabled {
 		clearWarpState()
 	}
 }
@@ -388,7 +445,7 @@ func FixAndConnectWarp() bool {
 	}
 
 	ensureWarpConnectivityCheckDisabled()
-	_, _ = cmdRunner("warp-cli", "tunnel", "protocol", "set", "WireGuard")
+	ensureWarpWireGuardProtocol()
 
 	// Step 3: Check if already connected and verify live internet
 	statusOut, _ := cmdRunner("warp-cli", "status")

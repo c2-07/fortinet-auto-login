@@ -37,6 +37,8 @@ Usage: autologin [options]
 Authentication & Session:
   autologin                    Log in to captive portal (default, prompts on first run)
   autologin -u <user> -p <pwd> Update saved credentials and authenticate
+  autologin -ssid "A,B"        Restrict background auto-login to specific Wi-Fi SSIDs ("" to clear)
+  autologin -clear-creds       Delete saved credentials and active session cache
   autologin -logout            Log out of current captive portal session
 
 Network & Diagnostics:
@@ -45,11 +47,12 @@ Network & Diagnostics:
 Background Service & Daemon:
   autologin -service install   Install background service (macOS / Linux / Windows)
   autologin -service uninstall Remove background service
+  autologin -service status    Check background service installation & running state
   autologin -daemon [-i 45s]   Run continuous polling daemon in foreground
 
 Cloudflare WARP Circumvention:
-  autologin -warp              Intelligently rotate Anycast IPs & ports to connect Cloudflare WARP
-  autologin -warp-disconnect   Disconnect WARP and restore normal network routing
+  autologin -warp              Force WireGuard & rotate Anycast IPs/ports to connect Cloudflare WARP
+  autologin -warp-disconnect   Disconnect WARP and restore default WARP settings & routing
 
 Logs & Maintenance:
   autologin -logs [-n 40]      View background service logs (default: last 40 lines)
@@ -62,7 +65,7 @@ Configuration & Campus Settings:
   autologin -config reset      Reset configuration to factory defaults
   autologin -host <host:port>  Temporarily override campus gateway host for this run
   autologin -upgrade           Check for and install the latest release from GitHub
-  autologin -uninstall         Completely uninstall autologin and remove all data
+  autologin -uninstall [-y]    Completely uninstall autologin and remove all data
   autologin -version           Print version information
 ```
 
@@ -70,9 +73,9 @@ Configuration & Campus Settings:
 
 | Exit Code | Meaning |
 | :---: | :--- |
-| `0` | Success / Operation completed normally / Clean shutdown |
-| `1` | Operational failure (authentication rejected, network unreachable, invalid CLI argument) |
-| `101` | Rust panic / Unhandled assertion (guarded against across all production code paths) |
+| `0` | Success / Operation completed normally / Clean shutdown (`SIGINT`/`SIGTERM` in `-daemon`) |
+| `1` | Operational failure (authentication rejected or unreachable, logout failed, lock acquisition timeout, missing paired `-u`/`-p`, `-warp`/`-upgrade` failure, unknown `-service`/`-config` subcommand) |
+| `2` | Invalid CLI flag (`flag.ExitOnError`) or unhandled Go runtime panic |
 
 ---
 
@@ -83,8 +86,9 @@ All user configuration, credentials, active sessions, and lock files are isolate
 | Component | macOS / Linux Path | Windows Path | Permissions |
 | :--- | :--- | :--- | :---: |
 | **Credentials Store** | `~/.fortinet-autologin/credentials.json` | `%USERPROFILE%\.fortinet-autologin\credentials.json` | `0600` (User only) |
-| **Configuration** | `~/.fortinet-autologin/config.json` | `%USERPROFILE%\.fortinet-autologin\config.json` | `0644` |
-| **Active Session Cache**| `~/.fortinet-autologin/session.json` | `%USERPROFILE%\.fortinet-autologin\session.json` | `0600` |
+| **Configuration** | `~/.fortinet-autologin/config.json` | `%USERPROFILE%\.fortinet-autologin\config.json` | `0600` (User only) |
+| **Active Session Cache**| `~/.fortinet-autologin/session.json` | `%USERPROFILE%\.fortinet-autologin\session.json` | `0600` (User only) |
+| **WARP State Cache** | `~/.fortinet-autologin/warp_state.json` | `%USERPROFILE%\.fortinet-autologin\warp_state.json` | `0600` (User only) |
 | **Process Locks** | `/tmp/fortinet-autologin-locks/*.lock` | `%TEMP%\fortinet-autologin-locks\*.lock` | Exclusive Lock |
 | **Daemon Logs** | `/tmp/autologin.log` | `%TEMP%\autologin.log` | Standard append |
 
@@ -93,12 +97,12 @@ All user configuration, credentials, active sessions, and lock files are isolate
 ## 5. Security & Isolation Considerations
 
 1. **Credential Masking**:
-   - Terminal echo is disabled during interactive password prompts (`stty -echo` on Unix).
-   - Saved credentials are saved with restricted filesystem permissions (`0600`).
-   - Passwords and auth tokens are stripped from log outputs and transcripts.
+   - Terminal echo is disabled during interactive password prompts via `golang.org/x/term.ReadPassword` (cross-platform terminal raw mode).
+   - Saved credentials are written with restricted filesystem permissions (`0600`).
+   - Passwords are never written to log files or transcripts.
 2. **TLS Certificate Validation**:
    - Captive portals typically utilize self-signed or internal enterprise PKI root certificates for captive portal interception.
-   - The HTTP agent disables certificate hostname validation specifically for captive portal interaction while using standard HTTPS encryption.
+   - The HTTP client (`makeClient()` in `src/network.go`) sets `InsecureSkipVerify: true` specifically for captive portal interaction while using standard HTTPS encryption.
 3. **Log Sanitization**:
-   - ANSI terminal color codes are stripped before persisting to log files.
-   - Automatic log file rotation enforces a 2 MB ceiling (`autologin.log` -> `autologin.log.old`).
+   - ANSI terminal color codes are stripped by `ansiFilterWriter` before writing to daemon log files.
+   - Automatic log rotation (`rotateLogIfNeeded()` in `src/logger.go`) trims `autologin.log` in-place to the last 256 KB once it exceeds 2 MB.

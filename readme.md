@@ -173,11 +173,11 @@ Everything below is intended for developers, contributors, and power users who w
   - **Linux:** `~/.config/systemd/user/fortinet-autologin.service` running `autologin -daemon` with `Restart=always`.
   - **Windows:** Task Scheduler 1.2 XML encoded as **UTF-16LE with BOM** (`schtasks /create /xml`), configured with `DisallowStartIfOnBatteries=false`, `StopIfGoingOnBatteries=false`, `ExecutionTimeLimit=PT0S`, `Hidden=true`, and `RestartOnFailure`.
 - **Concurrency & State (`src/lock_*.go`, `src/credentials.go`, `src/logger.go`):**
-  - Advisory OS file locks (`flock` on Unix, `LockFileEx` on Windows) prevent overlapping `auth`, `daemon`, and `warp` operations.
-  - All user state lives in `~/.fortinet-autologin/` with `0600` file permissions (`credentials.json`, `config.json`, `session.json`).
-  - Background logs strip ANSI escape codes and automatically rotate when exceeding the size cap.
+  - Advisory OS file locks (`syscall.Flock` on Unix, exclusive `syscall.CreateFile` with `sharemode=0` on Windows) prevent overlapping `auth`, `daemon`, and `warp` operations.
+  - All user state lives in `~/.fortinet-autologin/` with `0600` file permissions (`credentials.json`, `config.json`, `session.json`, `warp_state.json`).
+  - Background logs strip ANSI escape codes and trim in-place to the last 256 KB once they exceed 2 MB.
 - **Cloudflare WARP Auto-Rotation (`src/warp.go`):**
-  - Cycles through a 72-entry Anycast IP × UDP port matrix, verifies real end-to-end connectivity (detecting UDP blackholes), temporarily disables WARP's internal connectivity check when needed, and restores original WARP settings on `-warp-disconnect` or `-uninstall`.
+  - Explicitly switches WARP to WireGuard (avoiding FortiGate SNI-based DPI drops on MASQUE's `consumer-masque.cloudflareclient.com` handshake), cycles through a 72-entry Anycast IP × UDP port matrix (`500`, `4500`, `1701`, `854`, `880`, `890`), verifies real end-to-end connectivity (detecting UDP blackholes), temporarily disables WARP's internal connectivity check when needed, and restores original WARP settings on `-warp-disconnect` or `-uninstall`.
 
 ---
 

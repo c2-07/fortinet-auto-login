@@ -1,141 +1,97 @@
 # Testing, Verification & QA Engineering Report
 
-This document details the test strategy, automated test architecture, cross-platform verification pipelines, and benchmarking results for **Fortinet Auto-Login** (`autologin`).
+This document details the Go test suite, fixture verification, cross-platform Docker/Wine scripts, benchmarks, and CI quality gates for **Fortinet Auto-Login** (`autologin`).
 
 ---
 
 ## 1. Test Strategy & Architecture
 
-To ensure enterprise-grade stability, all network operations, protocol handshakes, file locks, and CLI behaviors are covered by deterministic automated tests.
+All protocol parsing, network failover, adaptive daemon scheduling, advisory file locking, WARP command handling, and CLI behaviors are verified with Go's standard `testing` package (`go 1.26+`).
 
 ### Guiding Principles
-1. **Zero External Flakiness**: Integration tests do not rely on live internet or physical campus FortiGate hardware. Tests spin up embedded in-process mock HTTP servers (`std::net::TcpListener`) dynamically bound to ephemeral ports (`127.0.0.1:0`).
-2. **Deterministic Protocol Simulation**: Mock servers simulate exact FortiOS responses: HTTP 302 redirects, HTML JavaScript keepalive windows, authentication error states, session expirations, and unexpected logouts.
-3. **Cross-Platform Verification**: Tests run natively on macOS Apple Silicon and Intel, inside Linux Docker containers (`x86_64-unknown-linux-gnu`), and under Windows Wine runtime (`x86_64-pc-windows-gnu`).
+1. **Zero External Network Dependency**: HTTP tests spin up local `net/http/httptest` servers bound to loopback (`127.0.0.1`), and subprocess CLI tests override `FORTINET_PORTAL_HOST` and `FORTINET_CHECK_URL` to unused loopback ports so tests never hit a live campus firewall.
+2. **Mockable System Seams**: External commands (`cmdRunner`, `cycleWiFiFunc`) and local interface polling (`networkFingerprintFunc`, `localWatchInterval`) are package-level test seams, enabling deterministic tests without touching real Wi-Fi or WARP daemons.
+3. **Race Safety & Cross-Platform Coverage**: Tests run with Go's race detector (`go test -race ./...`) locally and across macOS, Linux, and Windows runners in GitHub Actions.
 
 ---
 
-## 2. Test Suite Breakdown (31 Automated Tests)
-
-The test harness is organized into three specialized test suites:
+## 2. Automated Test Suite Breakdown (57 Tests + 6 Benchmarks)
 
 ```mermaid
 graph TD
-    Root[Test Suite: 31 Automated Tests]
-    Root --> S1[tests/integration_tests.rs: 22 Tests]
-    Root --> S2[tests/config_tests.rs: 4 Tests]
-    Root --> S3[tests/cli_e2e_tests.rs: 5 Tests]
+    Root["Go Test Suite: 57 Tests + 6 Benchmarks"]
+    Root --> PkgSrc["Package src/ (54 Tests, 6 Benchmarks)"]
+    Root --> PkgTests["Package tests/ (3 Fixture Tests)"]
 
-    S1 --> S1A[Captive Detection: 5 Tests]
-    S1 --> S1B[Auth & Handshake: 4 Tests]
-    S1 --> S1C[Session & Creds: 6 Tests]
-    S1 --> S1D[Process Locking: 2 Tests]
-    S1 --> S1E[Keepalive & Reconnect: 5 Tests]
+    PkgSrc --> F1["src/edge_cases_test.go (22 Tests)"]
+    PkgSrc --> F2["src/fixes_test.go (8 Tests)"]
+    PkgSrc --> F3["src/detect_test.go (6 Tests)"]
+    PkgSrc --> F4["src/main_test.go (4 Tests)"]
+    PkgSrc --> F5["src/warp_test.go (4 Tests)"]
+    PkgSrc --> F6["src/config_test.go (3 Tests)"]
+    PkgSrc --> F7["src/logout_detect_test.go (3 Tests)"]
+    PkgSrc --> F8["src/utils_test.go (3 Tests)"]
+    PkgSrc --> F9["src/daemon_test.go (1 Test)"]
+    PkgSrc --> F10["src/benchmark_test.go (6 Benchmarks)"]
 
-    S2 --> S2A[Defaults & Schema: 1 Test]
-    S2 --> S2B[Serialization: 1 Test]
-    S2 --> S2C[Environment Overrides: 1 Test]
-    S2 --> S2D[Probe Failover: 1 Test]
-
-    S3 --> S3A[CLI Help & Version: 2 Tests]
-    S3 --> S3B[Flag Validation: 1 Test]
-    S3 --> S3C[Status Diagnostic: 1 Test]
-    S3 --> S3D[Config Management: 1 Test]
+    PkgTests --> T1["tests/fixtures_test.go (3 Tests)"]
 ```
 
-### 2.1 Protocol & Network Integration Tests (`tests/integration_tests.rs`)
+### 2.1 Suite Inventory
 
-| Test Case | Scope | Description |
-| :--- | :--- | :--- |
-| `test_detect_portal_with_real_server_redirect` | Detection | Validates HTTP 302 redirection parsing and `magic` token extraction from `Location` header. |
-| `test_detect_portal_with_real_server_online` | Detection | Confirms that a `200 OK` response with `success` body correctly identifies an active internet link. |
-| `test_detect_portal_with_html_redirect` | Detection | Tests extraction of `magic` token embedded inside HTML `<script>` / meta-refresh tags. |
-| `test_detect_portal_server_down` | Detection | Verifies clean error handling and timeout tolerance when gateway endpoint is unreachable. |
-| `test_detect_portal_no_magic_in_redirect` | Detection | Validates behavior when a 302 redirect lacks a valid `magic` token. |
-| `test_auth_flow_success` | Authentication | Simulates full login POST handshake and keepalive window HTML parsing. |
-| `test_auth_flow_invalid_credentials` | Authentication | Verifies that FortiGate "Authentication Failed" responses are identified with error code 1. |
-| `test_auth_flow_connection_error` | Authentication | Verifies graceful error when gateway drops connection mid-handshake. |
-| `test_auth_flow_unexpected_response` | Authentication | Handles malformed or non-standard HTML payloads from gateway. |
-| `test_session_save_and_load` | Session | Tests atomic persistence and retrieval of `session.json`. |
-| `test_session_clear` | Session | Validates session invalidation upon user logout. |
-| `test_session_is_valid` | Session | Validates session expiration evaluation logic against TTL timestamps. |
-| `test_credentials_save_and_load` | Storage | Tests credential file persistence with Unix `0600` permission masking. |
-| `test_logout_flow` | Session | Verifies submission of `GET /logout?<magic>` and session cleanup. |
-| `test_logout_when_not_logged_in` | Session | Verifies safe no-op when logout is called without an active session. |
-| `test_lock_exclusive` | Concurrency | Ensures that a second process cannot acquire the same file lock concurrently. |
-| `test_lock_release_on_drop` | Concurrency | Validates that file locks are immediately released upon variable drop / process exit. |
-| `test_keepalive_success` | Keepalive | Simulates periodic `keepalive?<magic>` countdown refresh. |
-| `test_keepalive_expired_session` | Keepalive | Handles firewall rejection of expired keepalive tokens. |
-| `test_unexpected_logout_detection` | Recovery | Simulates an unexpected session drop where probe receives 302 mid-session. |
-| `test_unexpected_logout_auto_reconnect` | Recovery | Simulates full automatic re-authentication following an unexpected session termination. |
-| `test_daemon_reconnect_loop_recovers_connectivity` | Daemon | End-to-end simulation of daemon recovery loop restoring connectivity. |
+| File | Count | Scope |
+| :--- | :---: | :--- |
+| `src/edge_cases_test.go` | 22 tests | Corrupted JSON recovery, URL/HTML regex edge cases, ANSI log stripping, log trimming, concurrent logging, WARP output parsing edge cases, retry backoff. |
+| `src/fixes_test.go` | 8 tests | `config.json` timeouts/failover & env overrides, SSID allow-list preservation & exact matching, proactive `/keepalive` refresh, WARP state restore on `-warp-disconnect` and failed Wi-Fi cycle, uninstall confirmation & safe shell `PATH` block removal, Windows UTF-16LE-with-BOM Task Scheduler XML generation. |
+| `src/detect_test.go` | 6 tests | Captive portal redirect detection, detection cache invalidation, `makeClient()` TLS/timeout setup, default gateway hint parsing, direct gateway regex fallback, logout session cleanup. |
+| `src/main_test.go` | 4 tests | Compiled CLI binary end-to-end tests: `-version`, `-h`, `-u` without `-p` (exit `1`), invalid flag (exit `2`), `-service status`, `-logout` unreachable (exit `1`), `-daemon`/`-keepalive`, `-status`, and OS-specific `-service install`/`uninstall`. |
+| `src/warp_test.go` | 4 tests | 72-endpoint candidate generation & priority ordering, Anycast pool counts (12 IPs × 6 ports), `warp-cli settings list` connectivity-check parser, `ensureWarpConnectivityCheckDisabled()`. |
+| `src/config_test.go` | 3 tests | Default config & persistence (`set-host` / `reset`), `-clear-creds` cleanup, exclusive `ProcessLock` acquisition and release. |
+| `src/logout_detect_test.go` | 3 tests | `fastCheckAuthState()` (`204` fast path and captive redirect), `adaptiveSchedule` exponential backoff & keepalive deadline clamping, immediate daemon probe on local network fingerprint change. |
+| `src/utils_test.go` | 3 tests | Keepalive `<b id="countdown">` extraction, 16-char hex `randomMagic()`, credentials save/load with `0600` permissions. |
+| `src/daemon_test.go` | 1 test | Graceful context cancellation of the daemon loop. |
+| `tests/fixtures_test.go` | 3 tests | HTML fixture verification against `tests/assets/captive_portal.html`, `keepalive.html`, `login_success.html`, and `login_failed.html`. |
+| `src/benchmark_test.go` | 6 benchmarks | Micro-benchmarks for `randomMagic`, `extractCountdown`, `portalRe`, `generateCandidateEndpoints`, `loadConfig`, and loopback HTTP probing. |
 
 ---
 
-### 2.2 Configuration & Failover Tests (`tests/config_tests.rs`)
+## 3. Running Tests & Benchmarks Locally
 
-| Test Case | Scope | Description |
-| :--- | :--- | :--- |
-| `test_config_defaults` | Configuration | Confirms default gateway (`192.168.55.253:1003`), port (`1003`), and Cloudflare generate_204 endpoint. |
-| `test_config_serialization_and_save` | Storage | Verifies JSON serialization and round-trip read/write from custom path. |
-| `test_config_env_overrides` | Env Vars | Verifies `FORTINET_PORTAL_HOST` and `FORTINET_CHECK_URL` overrides take precedence. |
-| `test_network_probe_failover_when_primary_fails` | Resilience | Mocks a failure on primary probe (Mozilla) and confirms seamless failover to secondary probe (Google). |
+Using the repository [`Makefile`](../Makefile):
 
----
-
-### 2.3 CLI End-to-End Command Tests (`tests/cli_e2e_tests.rs`)
-
-| Test Case | Scope | Description |
-| :--- | :--- | :--- |
-| `test_cli_version_flag` | CLI | Verifies output of `autologin -version` matches Cargo version. |
-| `test_cli_help_flag` | CLI | Verifies `autologin -h` and `autologin --help` display full command guide. |
-| `test_cli_invalid_flag` | CLI | Confirms invalid arguments return exit code `1` with usage suggestions. |
-| `test_cli_status_command` | CLI | Tests non-interactive `autologin -status` diagnostic output. |
-| `test_cli_config_commands` | CLI | Comprehensive test of `autologin -config`, `set-host`, `reset`, and validation errors. |
-
----
-
-## 3. Cross-Platform Docker Verification Matrix
-
-To ensure compatibility across environments before release, tests are validated inside isolated container runtimes:
-
-### 3.1 Linux (`x86_64-unknown-linux-gnu`)
-Validated inside official Debian Bookworm Docker container:
 ```bash
-docker run --rm -v $(pwd):/app -w /app rust:bookworm cargo test --all-targets
+make test         # Run full test suite (go test -v ./...)
+make test-race    # Run full test suite with Go race detector (go test -race ./...)
+make bench        # Run benchmarks (go test -bench=. -benchmem -run=^$ ./...)
+make vet          # Run static analysis (go vet ./...)
 ```
-*Result: 31 passed; 0 failed; finished in 1.42s.*
-
-### 3.2 Windows (`x86_64-pc-windows-gnu`)
-Cross-compiled using `cargo build --target x86_64-pc-windows-gnu` and executed under Wine 8.0 with a custom MinGW `ProcessPrng` wrapper:
-```bash
-docker run --rm -v $(pwd):/app -w /app fortinet-test-windows-amd64 wine /app/target/x86_64-pc-windows-gnu/debug/autologin.exe -version
-```
-*Result: autologin 0.2.0 (Windows x86_64 PE32+ confirmed).*
 
 ---
 
-## 4. Performance & Memory Benchmarks
+## 4. Cross-Platform Docker Verification Scripts
 
-| Metric | Measured Value | Threshold Target | Status |
-| :--- | :---: | :---: | :---: |
-| **Cold Binary Startup Time** | `4.2 ms` | `< 50 ms` | **PASS** |
-| **Captive Detection Latency** | `12 ms` (LAN) | `< 100 ms` | **PASS** |
-| **Authentication Handshake** | `48 ms` (LAN) | `< 250 ms` | **PASS** |
-| **Unexpected Logout Recovery** | `185 ms` total | `< 1000 ms` | **PASS** |
-| **Memory Consumption (RSS)** | `5.8 MB` | `< 15 MB` | **PASS** |
-| **Stripped Binary File Size** | `3.4 MB` | `< 10 MB` | **PASS** |
+Isolated Linux and Windows (Wine) integration scripts live in [`tests/`](../tests/):
+
+### 4.1 Linux (`tests/docker_linux_test.sh`)
+Runs inside a Debian/Go container:
+- Executes `go test -v ./...` and builds `./autologin`.
+- Verifies `systemd` user service unit creation and removal.
+- Starts `autologin -daemon -interval 1s`, confirms `daemon.lock` mutual exclusion against a duplicate daemon while allowing manual CLI runs, verifies `/tmp/autologin.log`, tests `-logs -n 10` and `-logs -clear`, validates clean `SIGTERM` lock removal, and verifies stale lock recovery after `SIGKILL`.
+
+### 4.2 Windows under Wine (`tests/docker_windows_test.sh` & `tests/Dockerfile.windows`)
+Cross-compiles `GOOS=windows GOARCH=amd64 go build -o autologin.exe ./src`, builds a minimal `bcryptprimitives.dll` (`ProcessPrng`) shim for Wine, and verifies:
+- PE binary execution (`-version`, `-help`, `-status`).
+- Background `-daemon` execution, exclusive `CreateFile` (`sharemode=0`) lock contention, concurrent manual execution, `%TEMP%\autologin.log` output, and clean shutdown.
 
 ---
 
 ## 5. Continuous Integration (GitHub Actions)
 
-The CI pipeline runs on every push and pull request across GitHub-hosted runners:
-- `macos-latest` (macOS Apple Silicon & Intel)
-- `ubuntu-latest` (Linux x86_64)
-- `windows-latest` (Windows x86_64)
+The CI workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on pushes (`main`, `feat/*`) and pull requests targeting `main` across `ubuntu-latest`, `macos-latest`, and `windows-latest` using the Go version pinned in [`go.mod`](../go.mod):
 
-Automated quality gates include:
-1. `cargo fmt --check` (Zero formatting drift)
-2. `cargo clippy --all-targets --all-features -- -D warnings` (Zero warnings)
-3. `cargo test --all-targets` (All 31 tests passing)
+1. **Format Check** (Linux): `gofmt -l .` (must produce zero unformatted files).
+2. **Static Analysis**: `go vet ./...`.
+3. **Unit & CLI Tests**: `go test -v ./...`.
+4. **Build Verification**: `go build -v -o autologin ./src`.
+
+Release builds ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) trigger on `v*` tags and cross-compile 6 static (`CGO_ENABLED=0`) artifacts (`linux`/`darwin`/`windows` × `amd64`/`arm64`) with `SHA256SUMS.txt`.

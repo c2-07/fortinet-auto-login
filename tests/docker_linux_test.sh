@@ -15,7 +15,7 @@ go build -o autologin ./src
 AUTOLOGIN="./autologin"
 
 echo "--- 3. Setup Test Credentials ---"
-$AUTOLOGIN -u "docker_user" -p "docker_pass"
+$AUTOLOGIN -u "docker_user" -p "docker_pass" || true
 
 echo "--- 4. Testing Linux Service Unit Installation ---"
 $AUTOLOGIN -service install || true
@@ -95,7 +95,7 @@ if [ -f "/tmp/autologin.log" ]; then
     echo "--- Log contents ---"
     cat /tmp/autologin.log
     echo "--------------------"
-    if grep -q "\[DAEMON\] Starting background monitoring daemon" /tmp/autologin.log; then
+    if grep -q "\[DAEMON\] Starting adaptive monitoring daemon" /tmp/autologin.log; then
         echo "[PASS] Daemon lifecycle logged with standard formatting"
     else
         echo "[FAIL] Daemon log format missing expected tag"

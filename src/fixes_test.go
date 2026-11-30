@@ -182,14 +182,17 @@ func TestDisconnectWarpRestoresSettings(t *testing.T) {
 		full := name + " " + strings.Join(args, " ")
 		cmds = append(cmds, full)
 		if full == "warp-cli settings list" {
-			return []byte("Connectivity Checks Disabled: false"), nil
+			return []byte("Connectivity Checks Disabled: false\nWARP tunnel protocol: MASQUE"), nil
 		}
 		return []byte("Success"), nil
 	}
 
-	// First disable connectivity check (records that it was previously enabled)
+	// Disable connectivity check and switch protocol to WireGuard (both recorded in state)
 	if !ensureWarpConnectivityCheckDisabled() {
 		t.Fatalf("ensureWarpConnectivityCheckDisabled failed")
+	}
+	if !ensureWarpWireGuardProtocol() {
+		t.Fatalf("ensureWarpWireGuardProtocol failed")
 	}
 	cmds = nil
 
@@ -213,14 +216,14 @@ func TestDisconnectWarpRestoresSettings(t *testing.T) {
 		}
 	}
 
-	// Second disconnect should NOT re-enable connectivity check since state was cleared
+	// Second disconnect should NOT reset protocol or re-enable connectivity check since state was cleared
 	cmds = nil
 	if !DisconnectWarp() {
 		t.Fatalf("second DisconnectWarp failed")
 	}
 	for _, c := range cmds {
-		if strings.Contains(c, "connectivity-check enable") {
-			t.Errorf("did not expect connectivity-check enable on second disconnect: %v", cmds)
+		if strings.Contains(c, "connectivity-check enable") || strings.Contains(c, "tunnel protocol reset") {
+			t.Errorf("did not expect protocol reset or connectivity-check enable on second disconnect: %v", cmds)
 		}
 	}
 }
@@ -313,4 +316,51 @@ func TestStripInstallerPathBlock_NoOpWhenAbsent(t *testing.T) {
 		t.Errorf("expected no-op when installer block is absent; changed=%v got=%q", changed, got)
 	}
 	_ = os.Getenv("HOME")
+}
+
+func TestRecoverViaWiFiCycle_ResetsWarpWhenCycleFails(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("USERPROFILE", tmpDir)
+
+	origRunner := cmdRunner
+	origCycle := cycleWiFiFunc
+	defer func() {
+		cmdRunner = origRunner
+		cycleWiFiFunc = origCycle
+	}()
+
+	var cmds []string
+	cmdRunner = func(name string, args ...string) ([]byte, error) {
+		cmds = append(cmds, name+" "+strings.Join(args, " "))
+		return []byte("Success"), nil
+	}
+	cycleWiFiFunc = func() bool { return false }
+
+	saveWarpState(warpState{
+		ConnectivityCheckWasEnabled: true,
+		ProtocolChangedToWireGuard:  true,
+	})
+
+	if recoverViaWiFiCycle() {
+		t.Fatalf("expected recoverViaWiFiCycle to return false when Wi-Fi cycle fails")
+	}
+
+	want := []string{
+		"warp-cli disconnect",
+		"warp-cli tunnel endpoint reset",
+		"warp-cli tunnel protocol reset",
+		"warp-cli debug connectivity-check enable",
+	}
+	if len(cmds) != len(want) {
+		t.Fatalf("commands = %v, want %v", cmds, want)
+	}
+	for i := range want {
+		if cmds[i] != want[i] {
+			t.Errorf("cmd[%d] = %q, want %q", i, cmds[i], want[i])
+		}
+	}
+	if loadWarpState().ConnectivityCheckWasEnabled {
+		t.Errorf("expected warp_state.json to be cleared after reset")
+	}
 }

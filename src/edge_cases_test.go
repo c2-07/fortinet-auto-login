@@ -535,11 +535,12 @@ func TestLogRotationSizeCap(t *testing.T) {
 // 7. WARP CANDIDATE GENERATION & OUTPUT PARSING EDGE CASES
 // =============================================================================
 
-// TestWarpCandidateMatrixTotalCount verifies exactly 72 candidates generated.
+// TestWarpCandidateMatrixTotalCount verifies all official WireGuard candidates are generated without duplicates.
 func TestWarpCandidateMatrixTotalCount(t *testing.T) {
 	candidates := generateCandidateEndpoints()
-	if len(candidates) != 72 {
-		t.Errorf("expected exactly 72 candidate combinations (12 subnets * 6 ports), got %d", len(candidates))
+	wantTotal := len(warpAnycastIPs) * len(warpPorts)
+	if len(candidates) != wantTotal {
+		t.Errorf("expected exactly %d candidate combinations (%d IPs * %d ports), got %d", wantTotal, len(warpAnycastIPs), len(warpPorts), len(candidates))
 	}
 
 	// Verify each is a valid host:port format
