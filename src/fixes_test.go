@@ -271,7 +271,7 @@ func TestUninstallConfirmationAndPathCleanup(t *testing.T) {
 }
 
 func TestBuildWindowsTaskXML(t *testing.T) {
-	xmlOut := buildWindowsTaskXML(`C:\Users\A&B\José\autologin.exe`)
+	xmlOut := buildWindowsTaskXML(`C:\Users\A&B\José\forti.exe`)
 
 	required := []string{
 		`<?xml version="1.0" encoding="UTF-16"?>`,
@@ -280,7 +280,7 @@ func TestBuildWindowsTaskXML(t *testing.T) {
 		`<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`,
 		`<Hidden>true</Hidden>`,
 		`<RestartOnFailure>`,
-		`<Command>C:\Users\A&amp;B\José\autologin.exe</Command>`,
+		`<Command>C:\Users\A&amp;B\José\forti.exe</Command>`,
 		`<Arguments>-daemon</Arguments>`,
 	}
 	for _, needle := range required {

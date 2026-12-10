@@ -15,7 +15,7 @@ flowchart TD
         Poll[Continuous Polling Daemon: Interval-based Health Checks]
     end
 
-    Event --> Dispatcher{autologin Background Engine}
+    Event --> Dispatcher{forti Background Engine}
     Poll --> Dispatcher
 
     Dispatcher --> Probe[Lightweight HTTP Probe]
@@ -33,7 +33,7 @@ flowchart TD
 
 ### 2.1 macOS: `launchd` LaunchAgent (`src/platform.go`)
 
-On macOS, `autologin -service install` writes a `launchd` user LaunchAgent that runs `autologin -auto` on load, every `120s` as a fallback watchdog, and immediately whenever macOS updates network/DNS system configuration files via `WatchPaths`.
+On macOS, `forti -service install` writes a `launchd` user LaunchAgent that runs `forti -auto` on load, every `120s` as a fallback watchdog, and immediately whenever macOS updates network/DNS system configuration files via `WatchPaths`.
 
 - **Plist Location**: `~/Library/LaunchAgents/com.fortinet.autologin.plist`
 - **Watched Paths**:
@@ -51,7 +51,7 @@ On macOS, `autologin -service install` writes a `launchd` user LaunchAgent that 
     <string>com.fortinet.autologin</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/path/to/autologin</string>
+        <string>/path/to/forti</string>
         <string>-auto</string>
     </array>
     <key>StartInterval</key>
@@ -76,20 +76,20 @@ On macOS, `autologin -service install` writes a `launchd` user LaunchAgent that 
 **Service Commands:**
 ```bash
 # Install and load LaunchAgent
-autologin -service install
+forti -service install
 
 # Check service status
-autologin -service status
+forti -service status
 
 # Uninstall LaunchAgent
-autologin -service uninstall
+forti -service uninstall
 ```
 
 ---
 
 ### 2.2 Linux: `systemd` User Service (`src/platform.go`)
 
-On Linux, `autologin -service install` deploys an unprivileged `systemd --user` service running the adaptive `-daemon` loop.
+On Linux, `forti -service install` deploys an unprivileged `systemd --user` service running the adaptive `-daemon` loop.
 
 - **Unit File Location**: `~/.config/systemd/user/fortinet-autologin.service`
 - **Generated Unit (`installLinux`)**:
@@ -99,7 +99,7 @@ Description=Fortinet Auto Login Daemon
 After=network-online.target
 
 [Service]
-ExecStart=/path/to/autologin -daemon
+ExecStart=/path/to/forti -daemon
 Restart=always
 RestartSec=5
 StandardOutput=append:/tmp/autologin.log
@@ -112,21 +112,21 @@ WantedBy=default.target
 **Service Lifecycle Commands:**
 ```bash
 # Install and enable user service
-autologin -service install
+forti -service install
 
 # Check service status
-autologin -service status
+forti -service status
 systemctl --user status fortinet-autologin.service
 
 # Uninstall user service
-autologin -service uninstall
+forti -service uninstall
 ```
 
 ---
 
 ### 2.3 Windows: Task Scheduler XML (`src/platform.go`, `src/elevate_windows.go`)
 
-On Windows, `autologin -service install` automatically requests UAC elevation via `ShellExecuteExW` (`runas`) when needed, writes a Task Scheduler 1.2 XML definition encoded as **UTF-16LE with BOM** (`0xFF 0xFE`), registers it via `schtasks /create /tn FortinetAutoLogin /xml <tmp.xml> /f`, and starts it immediately (`schtasks /run /tn FortinetAutoLogin`).
+On Windows, `forti -service install` automatically requests UAC elevation via `ShellExecuteExW` (`runas`) when needed, writes a Task Scheduler 1.2 XML definition encoded as **UTF-16LE with BOM** (`0xFF 0xFE`), registers it via `schtasks /create /tn FortinetAutoLogin /xml <tmp.xml> /f`, and starts it immediately (`schtasks /run /tn FortinetAutoLogin`).
 
 - **Task Name**: `FortinetAutoLogin`
 - **Action**: `<exe> -daemon`
@@ -141,21 +141,21 @@ On Windows, `autologin -service install` automatically requests UAC elevation vi
 **Service Lifecycle Commands:**
 ```powershell
 # Install and start scheduled task
-autologin.exe -service install
+forti.exe -service install
 
 # Check service status
-autologin.exe -service status
+forti.exe -service status
 schtasks.exe /query /tn "FortinetAutoLogin" /fo list
 
 # Uninstall scheduled task
-autologin.exe -service uninstall
+forti.exe -service uninstall
 ```
 
 ---
 
 ## 3. Inter-Process Synchronization & Advisory File Locking
 
-Because the background daemon runs continuously while a user may execute manual CLI commands (e.g. `autologin`, `autologin -status`, `autologin -logout`), robust synchronization is critical to avoid race conditions and file corruption.
+Because the background daemon runs continuously while a user may execute manual CLI commands (e.g. `forti`, `forti -status`, `forti -logout`), robust synchronization is critical to avoid race conditions and file corruption.
 
 ### Cross-Platform Locking Implementation
 
@@ -166,7 +166,7 @@ Because the background daemon runs continuously while a user may execute manual 
 
 ### Guarantees
 1. **Crash Safety**: All locks are kernel-backed file descriptor locks. If a process panics or is killed with `SIGKILL`, the operating system immediately releases the lock.
-2. **Deterministic CLI Coordination**: When `autologin` runs manually to perform a login or logout, it acquires the short-lived `auth.lock`. The daemon yields gracefully while the CLI completes its handshake.
+2. **Deterministic CLI Coordination**: When `forti` runs manually to perform a login or logout, it acquires the short-lived `auth.lock`. The daemon yields gracefully while the CLI completes its handshake.
 
 ---
 
@@ -197,15 +197,15 @@ All daemon events are formatted uniformly and written to the daemon log file (`/
 ### CLI Log Tools
 ```bash
 # View last 40 lines of daemon activity
-autologin -logs
+forti -logs
 
 # Live tail (stream) logs
-autologin -logs -f
+forti -logs -f
 
 # Clear daemon log file
-autologin -logs -clear
+forti -logs -clear
 ```
 
 ### Automatic Log Trimming (`src/logger.go`)
 To protect local disk space, `rotateLogIfNeeded()` enforces a 2 MB size cap:
-- When `autologin.log` exceeds **2 MB**, `autologin` trims the file in-place to keep the most recent **256 KB**.
+- When `autologin.log` exceeds **2 MB**, `forti` trims the file in-place to keep the most recent **256 KB**.

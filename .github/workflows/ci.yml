@@ -44,4 +44,4 @@ jobs:
         run: go test -v ./...
 
       - name: Build Binary
-        run: go build -v -o autologin ./src
+        run: go build -v -o forti ./src

@@ -11,14 +11,14 @@ echo "--- 1. Linux Compilation & Unit Tests ---"
 go test -v ./...
 
 echo "--- 2. Build Release Binary for Linux ---"
-go build -o autologin ./src
-AUTOLOGIN="./autologin"
+go build -o forti ./src
+FORTI="./forti"
 
 echo "--- 3. Setup Test Credentials ---"
-$AUTOLOGIN -u "docker_user" -p "docker_pass" || true
+$FORTI -u "docker_user" -p "docker_pass" || true
 
 echo "--- 4. Testing Linux Service Unit Installation ---"
-$AUTOLOGIN -service install || true
+$FORTI -service install || true
 SERVICE_FILE="$HOME/.config/systemd/user/fortinet-autologin.service"
 if [ -f "$SERVICE_FILE" ]; then
     echo "[PASS] Systemd unit created successfully at $SERVICE_FILE"
@@ -28,7 +28,7 @@ else
     exit 1
 fi
 
-$AUTOLOGIN -service uninstall || true
+$FORTI -service uninstall || true
 if [ ! -f "$SERVICE_FILE" ]; then
     echo "[PASS] Systemd unit removed successfully"
 else
@@ -41,7 +41,7 @@ rm -f /tmp/autologin.log
 rm -rf /tmp/fortinet-autologin-locks
 
 # Launch daemon in background with 1s interval
-$AUTOLOGIN -daemon -interval 1s &
+$FORTI -daemon -interval 1s &
 DAEMON_PID=$!
 echo "Daemon started with PID: $DAEMON_PID"
 
@@ -67,9 +67,9 @@ fi
 
 # Test duplicate instance rejection (Mutual Exclusion)
 echo "Testing duplicate instance rejection..."
-OUTPUT=$($AUTOLOGIN -daemon -interval 1s 2>&1 || true)
+OUTPUT=$($FORTI -daemon -interval 1s 2>&1 || true)
 echo "Second instance output: $OUTPUT"
-if echo "$OUTPUT" | grep -qi "Another autologin"; then
+if echo "$OUTPUT" | grep -qi "Another forti"; then
     echo "[PASS] Mutual exclusion enforced: duplicate instance rejected!"
 else
     echo "[FAIL] Duplicate instance was NOT rejected!"
@@ -77,16 +77,16 @@ else
     exit 1
 fi
 
-# Test manual autologin runs concurrently without being blocked by background daemon
-echo "Testing manual autologin execution while daemon is running..."
-MANUAL_OUT=$($AUTOLOGIN 2>&1 || true)
-echo "Manual autologin output: $MANUAL_OUT"
+# Test manual forti runs concurrently without being blocked by background daemon
+echo "Testing manual forti execution while daemon is running..."
+MANUAL_OUT=$($FORTI 2>&1 || true)
+echo "Manual forti output: $MANUAL_OUT"
 if echo "$MANUAL_OUT" | grep -qi "Could not acquire lock"; then
-    echo "[FAIL] Manual autologin was blocked by background daemon lock!"
+    echo "[FAIL] Manual forti was blocked by background daemon lock!"
     kill -9 $DAEMON_PID || true
     exit 1
 else
-    echo "[PASS] Manual autologin executed cleanly while daemon was running in background!"
+    echo "[PASS] Manual forti executed cleanly while daemon was running in background!"
 fi
 
 # Verify log file generated and formatted
@@ -108,11 +108,11 @@ fi
 
 # Test log viewer
 echo "Testing log viewing..."
-$AUTOLOGIN -logs -n 10
+$FORTI -logs -n 10
 
 # Test log clearing
 echo "Testing log clearing..."
-$AUTOLOGIN -logs -clear
+$FORTI -logs -clear
 if [ ! -s "/tmp/autologin.log" ]; then
     echo "[PASS] Log file cleared successfully"
 else
@@ -137,7 +137,7 @@ fi
 
 echo "--- 6. Testing Crash Recovery (Stale Lock File) ---"
 # Simulate an abrupt crash with kill -9
-$AUTOLOGIN -daemon -interval 1s &
+$FORTI -daemon -interval 1s &
 CRASH_PID=$!
 sleep 1
 touch "$LOCK_FILE"
@@ -150,7 +150,7 @@ if [ -f "$LOCK_FILE" ]; then
 fi
 
 # A new instance must be able to acquire lock immediately because flock was released by kernel
-$AUTOLOGIN -daemon -interval 1s &
+$FORTI -daemon -interval 1s &
 RECOVERED_PID=$!
 sleep 2
 

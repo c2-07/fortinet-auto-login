@@ -8,17 +8,17 @@ echo "=========================================================="
 cd /app
 
 echo "--- 1. Checking / Compiling for Windows x86_64 ---"
-AUTOLOGIN_EXE="./autologin.exe"
-if [ ! -f "$AUTOLOGIN_EXE" ]; then
-    GOOS=windows GOARCH=amd64 go build -o autologin.exe ./src
+FORTI_EXE="./forti.exe"
+if [ ! -f "$FORTI_EXE" ]; then
+    GOOS=windows GOARCH=amd64 go build -o forti.exe ./src
 fi
 
-if [ ! -f "$AUTOLOGIN_EXE" ]; then
-    echo "[FAIL] autologin.exe was not created at $AUTOLOGIN_EXE"
+if [ ! -f "$FORTI_EXE" ]; then
+    echo "[FAIL] forti.exe was not created at $FORTI_EXE"
     exit 1
 fi
-echo "[PASS] autologin.exe compiled successfully"
-ls -la "$AUTOLOGIN_EXE"
+echo "[PASS] forti.exe compiled successfully"
+ls -la "$FORTI_EXE"
 
 echo "--- 2. Initializing Wine Environment & Compatibility Layer ---"
 wine cmd /c "echo Initializing Wine prefix..." > /dev/null 2>&1
@@ -35,7 +35,7 @@ x86_64-w64-mingw32-gcc -shared -o /root/.wine/drive_c/windows/system32/bcryptpri
 
 echo "--- 3. Testing Windows PE Binary Execution ---"
 echo "Testing -version flag..."
-VERSION_OUT=$(wine "$AUTOLOGIN_EXE" -version 2>&1)
+VERSION_OUT=$(wine "$FORTI_EXE" -version 2>&1)
 echo "Output: $VERSION_OUT"
 if echo "$VERSION_OUT" | grep -q "fortinet-auto-login"; then
     echo "[PASS] Windows PE binary executed and reported correct version"
@@ -45,7 +45,7 @@ else
 fi
 
 echo "Testing -help flag..."
-HELP_OUT=$(wine "$AUTOLOGIN_EXE" -help 2>&1)
+HELP_OUT=$(wine "$FORTI_EXE" -help 2>&1)
 if echo "$HELP_OUT" | grep -q "Windows"; then
     echo "[PASS] Windows service command documented in help"
 else
@@ -54,22 +54,22 @@ else
 fi
 
 echo "Testing -status flag..."
-wine "$AUTOLOGIN_EXE" -status
+wine "$FORTI_EXE" -status
 echo "[PASS] Status inspection executed successfully on Windows target"
 
 echo "--- 4. Testing Windows Daemon Execution & ProcessLock in Wine ---"
 # Pre-configure credentials for non-interactive execution
-wine "$AUTOLOGIN_EXE" -u "win_user" -p "win_pass" 2>&1 || true
+wine "$FORTI_EXE" -u "win_user" -p "win_pass" 2>&1 || true
 
 # Start Windows daemon in background
-wine "$AUTOLOGIN_EXE" -daemon -interval 1s </dev/null >/tmp/daemon_win.log 2>&1 &
+wine "$FORTI_EXE" -daemon -interval 1s </dev/null >/tmp/daemon_win.log 2>&1 &
 WINE_PID=$!
 echo "Windows daemon running under Wine with PID: $WINE_PID"
 
 sleep 3
 
 # Verify daemon is running
-if ps -ef | grep -v grep | grep -q "autologin.exe"; then
+if ps -ef | grep -v grep | grep -q "forti.exe"; then
     echo "[PASS] Windows daemon process is running under Wine"
 else
     echo "[FAIL] Windows daemon process died unexpectedly"
@@ -79,10 +79,10 @@ fi
 
 # Test Windows ProcessLock mutual exclusion (share_mode(0))
 echo "Testing Windows exclusive lock mutual exclusion..."
-wine "$AUTOLOGIN_EXE" -daemon -interval 1s > /tmp/second.out 2>&1 || true
+wine "$FORTI_EXE" -daemon -interval 1s > /tmp/second.out 2>&1 || true
 SECOND_OUT=$(cat /tmp/second.out)
 echo "Second instance output: $SECOND_OUT"
-if echo "$SECOND_OUT" | grep -qi "Another autologin"; then
+if echo "$SECOND_OUT" | grep -qi "Another forti"; then
     echo "[PASS] Windows share_mode(0) lock successfully blocked duplicate instance!"
 else
     echo "[FAIL] Duplicate instance was NOT blocked on Windows!"
@@ -90,17 +90,17 @@ else
     exit 1
 fi
 
-# Test Windows manual autologin while daemon is running
-echo "Testing manual autologin execution while daemon is running on Windows..."
-wine "$AUTOLOGIN_EXE" > /tmp/manual_win.out 2>&1 || true
+# Test Windows manual forti while daemon is running
+echo "Testing manual forti execution while daemon is running on Windows..."
+wine "$FORTI_EXE" > /tmp/manual_win.out 2>&1 || true
 MANUAL_WIN=$(cat /tmp/manual_win.out)
-echo "Manual autologin output: $MANUAL_WIN"
+echo "Manual forti output: $MANUAL_WIN"
 if echo "$MANUAL_WIN" | grep -qi "Could not acquire lock"; then
-    echo "[FAIL] Manual autologin was blocked by daemon lock on Windows!"
+    echo "[FAIL] Manual forti was blocked by daemon lock on Windows!"
     kill -9 $WINE_PID || true
     exit 1
 else
-    echo "[PASS] Manual autologin executed cleanly while daemon was running in background on Windows!"
+    echo "[PASS] Manual forti executed cleanly while daemon was running in background on Windows!"
 fi
 
 # Verify Windows log file in %TEMP%\autologin.log

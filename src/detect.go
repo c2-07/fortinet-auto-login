@@ -172,7 +172,7 @@ func PrintStatus() {
 			fmt.Printf("Allowed SSIDs:  %s\n", c.SSID)
 		}
 	} else {
-		fmt.Printf("\nSaved User:     \033[33mNone (Run autologin to set)\033[0m\n")
+		fmt.Printf("\nSaved User:     \033[33mNone (Run forti to set)\033[0m\n")
 	}
 
 	fmt.Printf("\n\033[36m--- Background Service ---\033[0m\n")

@@ -131,7 +131,7 @@ func printConfig() {
 	if c, _ := loadCredentials(); len(parseSSIDList(c.SSID)) > 0 {
 		ssids = strings.Join(parseSSIDList(c.SSID), ", ")
 	}
-	fmt.Printf("Allowed Wi-Fi SSIDs:  %s (change with: autologin -ssid \"A,B\")\n", ssids)
+	fmt.Printf("Allowed Wi-Fi SSIDs:  %s (change with: forti -ssid \"A,B\")\n", ssids)
 
 	fmt.Println("\nConnectivity Check Endpoints (Primary & Fallbacks):")
 	for idx, url := range cfg.CheckURLs {
@@ -151,7 +151,7 @@ func handleConfigCommand(cmd, val string) {
 		printConfig()
 	case "set-host":
 		if val == "" {
-			fmt.Println("\033[31m[FAIL]\033[0m   Usage: autologin -config set-host <host:port>")
+			fmt.Println("\033[31m[FAIL]\033[0m   Usage: forti -config set-host <host:port>")
 			os.Exit(1)
 		}
 		if err := setPortalHost(val); err != nil {

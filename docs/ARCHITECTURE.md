@@ -1,6 +1,6 @@
 # System Architecture: Fortinet Auto-Login
 
-This document details the software architecture, subsystem boundaries, data flow, concurrency model, and inter-process synchronization mechanisms of **Fortinet Auto-Login** (`autologin`).
+This document details the software architecture, subsystem boundaries, data flow, concurrency model, and inter-process synchronization mechanisms of **Fortinet Auto-Login** (`forti`).
 
 ---
 
@@ -58,19 +58,19 @@ graph TD
 
 ### 3.1 Authentication Workflow (Interactive & CLI)
 
-When a user initiates login, `autologin` loads or prompts credentials, acquires `auth.lock`, checks connectivity (falling back to direct gateway port `1000` if DNS is blocked), and completes the `/fgtauth` handshake:
+When a user initiates login, `forti` loads or prompts credentials, acquires `auth.lock`, checks connectivity (falling back to direct gateway port `1000` if DNS is blocked), and completes the `/fgtauth` handshake:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User
-    participant CLI as autologin (CLI)
+    participant CLI as forti (CLI)
     participant Net as Network Engine
     participant Probe as Check URL (Default: cp.cloudflare.com/generate_204)
     participant FortiGate as FortiGate Gateway
     participant Store as Local Storage
 
-    User->>CLI: autologin
+    User->>CLI: forti
     CLI->>Store: Load saved credentials (prompt via term.ReadPassword if missing)
     CLI->>Net: getPortal()
     Net->>Probe: GET /generate_204
@@ -128,7 +128,7 @@ sequenceDiagram
 
 ## 4. Concurrency & Process Locking Architecture
 
-To guarantee that multiple instances (e.g., a background `systemd` daemon and a manual `autologin -status` CLI command) do not collide or corrupt session files, the application implements fine-grained advisory file locking.
+To guarantee that multiple instances (e.g., a background `systemd` daemon and a manual `forti -status` CLI command) do not collide or corrupt session files, the application implements fine-grained advisory file locking.
 
 ### Lock Hierarchy
 

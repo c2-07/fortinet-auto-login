@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-**Fortinet Auto-Login** (`autologin`) is a self-contained, high-performance binary engineered to automate authentication, session keepalive, unexpected logout recovery, and VPN circumvention on enterprise networks protected by Fortinet FortiGate firewalls.
+**Fortinet Auto-Login** (`forti`) is a self-contained, high-performance binary engineered to automate authentication, session keepalive, unexpected logout recovery, and VPN circumvention on enterprise networks protected by Fortinet FortiGate firewalls.
 
 ### Key Metrics
 - **Language**: Go (Standard Library `net/http`, `crypto/tls`, pure Go)
@@ -32,41 +32,41 @@ The application is compiled and tested across 6 production targets:
 ## 3. Command Line Interface (CLI) Specification
 
 ```
-Usage: autologin [options]
+Usage: forti [options]
 
 Authentication & Session:
-  autologin                    Log in to captive portal (default, prompts on first run)
-  autologin -u <user> -p <pwd> Update saved credentials and authenticate
-  autologin -ssid "A,B"        Restrict background auto-login to specific Wi-Fi SSIDs ("" to clear)
-  autologin -clear-creds       Delete saved credentials and active session cache
-  autologin -logout            Log out of current captive portal session
+  forti                    Log in to captive portal (default, prompts on first run)
+  forti -u <user> -p <pwd> Update saved credentials and authenticate
+  forti -ssid "A,B"        Restrict background auto-login to specific Wi-Fi SSIDs ("" to clear)
+  forti -clear-creds       Delete saved credentials and active session cache
+  forti -logout            Log out of current captive portal session
 
 Network & Diagnostics:
-  autologin -status            Inspect network, Fortinet detection & active session
+  forti -status            Inspect network, Fortinet detection & active session
 
 Background Service & Daemon:
-  autologin -service install   Install background service (macOS / Linux / Windows)
-  autologin -service uninstall Remove background service
-  autologin -service status    Check background service installation & running state
-  autologin -daemon [-i 45s]   Run continuous polling daemon in foreground
+  forti -service install   Install background service (macOS / Linux / Windows)
+  forti -service uninstall Remove background service
+  forti -service status    Check background service installation & running state
+  forti -daemon [-i 45s]   Run continuous polling daemon in foreground
 
 Cloudflare WARP Circumvention:
-  autologin -warp              Force WireGuard & rotate Anycast IPs/ports to connect Cloudflare WARP
-  autologin -warp-disconnect   Disconnect WARP and restore default WARP settings & routing
+  forti -warp              Force WireGuard & rotate Anycast IPs/ports to connect Cloudflare WARP
+  forti -warp-disconnect   Disconnect WARP and restore default WARP settings & routing
 
 Logs & Maintenance:
-  autologin -logs [-n 40]      View background service logs (default: last 40 lines)
-  autologin -logs -f           Live stream / follow logs (like tail -f)
-  autologin -logs -clear       Clear background log file
+  forti -logs [-n 40]      View background service logs (default: last 40 lines)
+  forti -logs -f           Live stream / follow logs (like tail -f)
+  forti -logs -clear       Clear background log file
 
 Configuration & Campus Settings:
-  autologin -config            View active configuration and probe endpoints
-  autologin -config set-host <h> Update campus gateway host (e.g. 192.168.55.253:1003)
-  autologin -config reset      Reset configuration to factory defaults
-  autologin -host <host:port>  Temporarily override campus gateway host for this run
-  autologin -upgrade           Check for and install the latest release from GitHub
-  autologin -uninstall [-y]    Completely uninstall autologin and remove all data
-  autologin -version           Print version information
+  forti -config            View active configuration and probe endpoints
+  forti -config set-host <h> Update campus gateway host (e.g. 192.168.55.253:1003)
+  forti -config reset      Reset configuration to factory defaults
+  forti -host <host:port>  Temporarily override campus gateway host for this run
+  forti -upgrade           Check for and install the latest release from GitHub
+  forti -uninstall [-y]    Completely uninstall forti and remove all data
+  forti -version           Print version information
 ```
 
 ### Exit Codes

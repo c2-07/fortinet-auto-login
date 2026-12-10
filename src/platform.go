@@ -93,16 +93,16 @@ func notifyCredentialsNeeded() bool {
 	}
 
 	if runtime.GOOS == "darwin" {
-		script := `display notification "Invalid or missing credentials. Please run autologin in your terminal to update them." with title "Fortinet Auto Login"`
+		script := `display notification "Invalid or missing credentials. Please run forti in your terminal to update them." with title "Fortinet Auto Login"`
 		exec.Command("osascript", "-e", script).Run()
 		os.WriteFile(notifiedFile, []byte("1"), 0644)
 		return true
 	} else if runtime.GOOS == "linux" {
-		exec.Command("notify-send", "Fortinet Auto Login", "Invalid or missing credentials. Please run autologin in your terminal to update them.", "-u", "critical").Run()
+		exec.Command("notify-send", "Fortinet Auto Login", "Invalid or missing credentials. Please run forti in your terminal to update them.", "-u", "critical").Run()
 		os.WriteFile(notifiedFile, []byte("1"), 0644)
 		return true
 	} else if runtime.GOOS == "windows" {
-		script := `$wshell = New-Object -ComObject Wscript.Shell; $wshell.Popup("Invalid or missing credentials. Please run autologin in your terminal to update them.", 0, "Fortinet Auto Login", 0x30)`
+		script := `$wshell = New-Object -ComObject Wscript.Shell; $wshell.Popup("Invalid or missing credentials. Please run forti in your terminal to update them.", 0, "Fortinet Auto Login", 0x30)`
 		exec.Command("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script).Run()
 		os.WriteFile(notifiedFile, []byte("1"), 0644)
 		return true
@@ -234,7 +234,7 @@ func installWindows(exe string) {
 
 	taskName := "FortinetAutoLogin"
 
-	tmpFile, err := os.CreateTemp("", "autologin-task-*.xml")
+	tmpFile, err := os.CreateTemp("", "forti-task-*.xml")
 	if err != nil {
 		fmt.Printf("\033[31m[FAIL]\033[0m   Failed to create temporary task XML: %v\n", err)
 		return
@@ -291,7 +291,7 @@ func serviceStatusWindows() {
 	out, err := exec.Command("schtasks", "/query", "/tn", taskName, "/fo", "csv", "/nh").Output()
 	if err != nil {
 		fmt.Println("\033[33m[INFO]\033[0m   Background service: Not installed")
-		fmt.Println("\033[36m[TIP]\033[0m    Run: autologin -service install")
+		fmt.Println("\033[36m[TIP]\033[0m    Run: forti -service install")
 		return
 	}
 
@@ -309,7 +309,7 @@ func serviceStatusDarwin() {
 	plistPath := filepath.Join(os.Getenv("HOME"), "Library", "LaunchAgents", "com.fortinet.autologin.plist")
 	if _, err := os.Stat(plistPath); os.IsNotExist(err) {
 		fmt.Println("\033[33m[INFO]\033[0m   Background service: Not installed")
-		fmt.Println("\033[36m[TIP]\033[0m    Run: autologin -service install")
+		fmt.Println("\033[36m[TIP]\033[0m    Run: forti -service install")
 		return
 	}
 
@@ -326,7 +326,7 @@ func serviceStatusLinux() {
 	servicePath := filepath.Join(home, ".config", "systemd", "user", "fortinet-autologin.service")
 	if _, err := os.Stat(servicePath); os.IsNotExist(err) {
 		fmt.Println("\033[33m[INFO]\033[0m   Background service: Not installed")
-		fmt.Println("\033[36m[TIP]\033[0m    Run: autologin -service install")
+		fmt.Println("\033[36m[TIP]\033[0m    Run: forti -service install")
 		return
 	}
 
@@ -630,7 +630,7 @@ func confirmUninstall(in io.Reader) bool {
 	fmt.Println("           - Background service (launchd / systemd / Task Scheduler)")
 	fmt.Println("           - Saved credentials, config, and session cache (~/.fortinet-autologin)")
 	fmt.Println("           - Background log files and installer PATH block")
-	fmt.Println("           - The autologin executable itself")
+	fmt.Println("           - The forti executable itself")
 	fmt.Print("Proceed with complete uninstall? [y/N]: ")
 
 	reader := bufio.NewReader(in)
@@ -648,7 +648,7 @@ func fullUninstall(skipConfirm bool) {
 		return
 	}
 
-	fmt.Println("\033[33m[UNINSTALL]\033[0m Completely uninstalling autologin...")
+	fmt.Println("\033[33m[UNINSTALL]\033[0m Completely uninstalling forti...")
 
 	// 1. Remove background service
 	uninstallAgent()
@@ -694,5 +694,5 @@ func fullUninstall(skipConfirm bool) {
 		}
 	}
 
-	fmt.Println("\033[32m[OK]\033[0m     autologin has been completely uninstalled from this system.")
+	fmt.Println("\033[32m[OK]\033[0m     forti has been completely uninstalled from this system.")
 }

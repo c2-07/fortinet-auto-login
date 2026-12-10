@@ -9,7 +9,7 @@ set -euo pipefail
 
 REPO="c2-07/fortinet-auto-login"
 INSTALL_DIR="${HOME}/.local/bin"
-BIN_NAME="autologin"
+BIN_NAME="forti"
 TARGET_PATH="${INSTALL_DIR}/${BIN_NAME}"
 
 # Color codes
@@ -74,7 +74,7 @@ mkdir -p "${INSTALL_DIR}"
 DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/${ASSET_NAME}"
 echo -e "${BLUE}[INFO]${NC} Downloading latest release from GitHub..."
 
-TEMP_FILE="$(mktemp "${TMPDIR:-/tmp}/autologin.XXXXXX")"
+TEMP_FILE="$(mktemp "${TMPDIR:-/tmp}/forti.XXXXXX")"
 cleanup() {
     rm -f "${TEMP_FILE}"
 }
@@ -159,9 +159,9 @@ fi
 
 echo ""
 echo -e "${GREEN}${BOLD}Installation complete!${NC}"
-echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}autologin${NC} to log in to your Fortinet captive portal."
-echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}autologin -h${NC} to view available commands."
+echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}forti${NC} to log in to your Fortinet captive portal."
+echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}forti -h${NC} to view available commands."
 
 if [ "${PATH_MODIFIED}" -eq 1 ] || [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
-    echo -e "${YELLOW}[NOTE]${NC} Restart your terminal or run: ${BOLD}export PATH=\"\$HOME/.local/bin:\$PATH\"${NC} to use 'autologin' directly."
+    echo -e "${YELLOW}[NOTE]${NC} Restart your terminal or run: ${BOLD}export PATH=\"\$HOME/.local/bin:\$PATH\"${NC} to use 'forti' directly."
 fi

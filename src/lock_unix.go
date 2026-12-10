@@ -26,7 +26,7 @@ func acquireProcessLock(name string) (*ProcessLock, error) {
 	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if err != nil {
 		f.Close()
-		return nil, fmt.Errorf("another instance of autologin is already running")
+		return nil, fmt.Errorf("another instance of forti is already running")
 	}
 
 	return &ProcessLock{file: f, path: lockPath}, nil

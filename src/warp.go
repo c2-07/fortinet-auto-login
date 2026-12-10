@@ -28,7 +28,7 @@ var cycleWiFiFunc = CycleWiFi
 // warpRotationBudget caps total time spent sweeping Anycast endpoints in -warp.
 var warpRotationBudget = 60 * time.Second
 
-// warpState records WARP settings modified by autologin so -warp-disconnect
+// warpState records WARP settings modified by forti so -warp-disconnect
 // and -uninstall can restore the user's prior configuration.
 type warpState struct {
 	ConnectivityCheckWasEnabled bool `json:"connectivity_check_was_enabled"`
@@ -235,7 +235,7 @@ func recoverViaWiFiCycle() bool {
 		resetWarpSettings()
 		logf("\033[33m[INFO]\033[0m   Could not toggle Wi-Fi automatically (permission or OS restriction).")
 		logf("         Default WARP settings have been restored. Please toggle Wi-Fi OFF and ON in system settings,")
-		logf("         then re-run 'autologin' and 'autologin -warp'.")
+		logf("         then re-run 'forti' and 'forti -warp'.")
 		return false
 	}
 
@@ -427,7 +427,7 @@ func FixAndConnectWarp() bool {
 			logf("\033[33m[AUTH]\033[0m   Captive portal is not authenticated yet. Logging in...")
 			initCredentials("", "")
 			if !login(false, false) {
-				logf("\033[31m[FAIL]\033[0m   Could not authenticate with Fortinet captive portal. Run './autologin' first.")
+				logf("\033[31m[FAIL]\033[0m   Could not authenticate with Fortinet captive portal. Run 'forti' first.")
 				return false
 			}
 			logf("\033[32m[OK]\033[0m     Captive portal authenticated successfully.")

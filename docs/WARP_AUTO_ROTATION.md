@@ -1,6 +1,6 @@
 # Cloudflare WARP Auto-Rotation & Evasion Engine
 
-This document details the reverse engineering, architecture, and implementation of the **Cloudflare WARP Auto-Rotation Engine** (`src/warp.go`, invoked via `autologin -warp`), designed to establish a working Cloudflare WARP tunnel on enterprise and campus networks protected by Fortinet FortiGate firewalls.
+This document details the reverse engineering, architecture, and implementation of the **Cloudflare WARP Auto-Rotation Engine** (`src/warp.go`, invoked via `forti -warp`), designed to establish a working Cloudflare WARP tunnel on enterprise and campus networks protected by Fortinet FortiGate firewalls.
 
 ---
 
@@ -58,7 +58,7 @@ sequenceDiagram
 
 ## 2. Solution: Forced WireGuard + Multi-Port Anycast Auto-Rotation
 
-Because WireGuard has no plaintext TLS SNI, `autologin -warp` explicitly switches WARP out of MASQUE into WireGuard, disables WARP's blocked internal connectivity check, and rotates across Cloudflare WireGuard Anycast IPs and firewall-friendly UDP ports until **live end-to-end HTTP traffic** succeeds.
+Because WireGuard has no plaintext TLS SNI, `forti -warp` explicitly switches WARP out of MASQUE into WireGuard, disables WARP's blocked internal connectivity check, and rotates across Cloudflare WireGuard Anycast IPs and firewall-friendly UDP ports until **live end-to-end HTTP traffic** succeeds.
 
 ### 2.1 Pre-Flight WARP Configuration (`src/warp.go`)
 
@@ -106,7 +106,7 @@ Six high-probability endpoints are always tested **first** before shuffling the 
 
 ```mermaid
 flowchart TD
-    Start([autologin -warp]) --> PreFlight["Disable connectivity-check &<br/>warp-cli tunnel protocol set WireGuard"]
+    Start([forti -warp]) --> PreFlight["Disable connectivity-check &<br/>warp-cli tunnel protocol set WireGuard"]
     PreFlight --> Existing{"Already Connected &<br/>live HTTP OK?"}
     Existing -- Yes --> Done([Keep Active Tunnel])
     Existing -- No --> Generate["Build 72 Candidates<br/>(6 Priority + 66 Shuffled)"]
@@ -131,7 +131,7 @@ flowchart TD
 ### Key Execution Stages
 
 1. **Connection & Receive-Byte Polling (`warp-cli status` + `warp-cli tunnel stats`)**:
-   - After `warp-cli connect`, `autologin` polls `warp-cli status` up to 10 times (800 ms apart) and checks `warp-cli tunnel stats`. As soon as `Connected` reports non-zero `Received:` bytes, it immediately proceeds to HTTP probing; if `Received: 0B` persists through 6 polls (~4.8 s), it still proceeds to HTTP probing so endpoints that require outbound traffic to finish the WireGuard handshake are tested before being marked blackholed.
+   - After `warp-cli connect`, `forti` polls `warp-cli status` up to 10 times (800 ms apart) and checks `warp-cli tunnel stats`. As soon as `Connected` reports non-zero `Received:` bytes, it immediately proceeds to HTTP probing; if `Received: 0B` persists through 6 polls (~4.8 s), it still proceeds to HTTP probing so endpoints that require outbound traffic to finish the WireGuard handshake are tested before being marked blackholed.
 2. **Active 3-Probe HTTP Verification (`testInternetConnectivity`, 3s timeout)**:
    - Does not trust `warp-cli status` alone. Runs a sequential 3-probe check with redirects disabled:
      1. `https://1.1.1.1/cdn-cgi/trace` (expects HTTP `200`, bypasses DNS issues)
@@ -140,11 +140,11 @@ flowchart TD
 3. **Bounded Rotation Budget (`60s`)**:
    - Sweeping stops once `warpRotationBudget` (60 seconds) elapses so the CLI never hangs indefinitely on an offline network.
 4. **Cryptographic Key Rotation Fallback**:
-   - If the rotation budget finishes without a working endpoint, `autologin` rotates the WireGuard keypair via `warp-cli tunnel rotate-keys` and retries `162.159.192.1:500`.
+   - If the rotation budget finishes without a working endpoint, `forti` rotates the WireGuard keypair via `warp-cli tunnel rotate-keys` and retries `162.159.192.1:500`.
 5. **Automated Cross-Platform Wi-Fi Cycle Recovery (`CycleWiFi`)**:
-   - If traffic remains blackholed (e.g., due to a stale FortiGate NAT/session table entry), `autologin` disconnects WARP, toggles the Wi-Fi adapter off for 2 seconds and back on (`networksetup -setairportpower` on macOS, `nmcli` / `rfkill` on Linux, PowerShell `Disable-NetAdapter` / `netsh` on Windows), waits 6 seconds for DHCP, re-authenticates with the Fortinet captive portal if needed, and retries `162.159.192.1:500`, `162.159.192.1:4500`, and `162.159.193.1:500`.
+   - If traffic remains blackholed (e.g., due to a stale FortiGate NAT/session table entry), `forti` disconnects WARP, toggles the Wi-Fi adapter off for 2 seconds and back on (`networksetup -setairportpower` on macOS, `nmcli` / `rfkill` on Linux, PowerShell `Disable-NetAdapter` / `netsh` on Windows), waits 6 seconds for DHCP, re-authenticates with the Fortinet captive portal if needed, and retries `162.159.192.1:500`, `162.159.192.1:4500`, and `162.159.193.1:500`.
 6. **Clean State Restoration (`resetWarpSettings`)**:
-   - On failure, `-warp-disconnect`, or `-uninstall`, `autologin` runs:
+   - On failure, `-warp-disconnect`, or `-uninstall`, `forti` runs:
      - `warp-cli tunnel endpoint reset`
      - `warp-cli tunnel protocol reset`
      - `warp-cli debug connectivity-check enable` (if it was enabled prior to `-warp`, tracked via `~/.fortinet-autologin/warp_state.json`)
@@ -154,11 +154,11 @@ flowchart TD
 ## 4. Usage Commands
 
 ### Connect WARP with Auto-Rotation
-> Always run `autologin -warp-disconnect` first if a stale or blocked WARP tunnel is active, as a blackholed tunnel can hide the Fortinet captive portal from detection.
+> Always run `forti -warp-disconnect` first if a stale or blocked WARP tunnel is active, as a blackholed tunnel can hide the Fortinet captive portal from detection.
 
 ```bash
-autologin -warp-disconnect
-autologin -warp
+forti -warp-disconnect
+forti -warp
 ```
 
 *Sample Output:*
@@ -178,7 +178,7 @@ autologin -warp
 
 ### Disconnect WARP & Restore Native Network Settings
 ```bash
-autologin -warp-disconnect
+forti -warp-disconnect
 ```
 
 *Sample Output:*

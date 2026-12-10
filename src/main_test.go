@@ -62,7 +62,7 @@ func TestFlags(t *testing.T) {
 		{
 			name:       "help flag",
 			args:       []string{"-h"},
-			wantStdout: "Usage: autologin",
+			wantStdout: "Usage: forti",
 			wantExit:   0,
 		},
 		{
@@ -354,7 +354,7 @@ func TestServiceMode(t *testing.T) {
 		err := cmdInstall.Run()
 		outputInstall := stdoutInstall.String()
 		if err != nil {
-			t.Fatalf("autologin -service install failed: %v\nOutput: %s", err, outputInstall)
+			t.Fatalf("forti -service install failed: %v\nOutput: %s", err, outputInstall)
 		}
 
 		if !strings.Contains(outputInstall, "Windows Task Scheduler background service installed") {
@@ -382,7 +382,7 @@ func TestServiceMode(t *testing.T) {
 		err = cmdUninstall.Run()
 		outputUninstall := stdoutUninstall.String()
 		if err != nil {
-			t.Fatalf("autologin -service uninstall failed: %v\nOutput: %s", err, outputUninstall)
+			t.Fatalf("forti -service uninstall failed: %v\nOutput: %s", err, outputUninstall)
 		}
 
 		if !strings.Contains(outputUninstall, "Windows background service uninstalled successfully") {

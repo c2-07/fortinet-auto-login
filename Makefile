@@ -1,6 +1,6 @@
 .PHONY: all build test test-race bench install clean fmt vet
 
-BINARY_NAME=autologin
+BINARY_NAME=forti
 BUILD_DIR=dist
 VERSION ?= 2.2.0
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "none")

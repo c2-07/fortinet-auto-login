@@ -11,7 +11,7 @@ import sys
 import json
 import statistics
 
-AUTOLOGIN_BIN = "/Users/gourav/.local/bin/autologin"
+FORTI_BIN = "/Users/gourav/.local/bin/forti"
 ITERATIONS = 10
 COOLDOWN_SECS = 5
 
@@ -29,16 +29,16 @@ def check_internet():
 def emergency_restore():
     print("\n[SAFETY] Ensuring internet is connected before terminating...")
     if not check_internet():
-        print("[SAFETY] Internet not detected. Running autologin...")
-        rc, out, el = run_cmd([AUTOLOGIN_BIN])
-        print(f"[SAFETY] Autologin output (elapsed {el:.2f}s):\n{out}")
+        print("[SAFETY] Internet not detected. Running forti...")
+        rc, out, el = run_cmd([FORTI_BIN])
+        print(f"[SAFETY] forti output (elapsed {el:.2f}s):\n{out}")
     else:
         print("[SAFETY] Internet confirmed connected.")
 
 def main():
     print("=" * 60)
     print(f"FORTINET AUTO-LOGIN BENCHMARK: {ITERATIONS} ITERATIONS")
-    print(f"Binary:   {AUTOLOGIN_BIN}")
+    print(f"Binary:   {FORTI_BIN}")
     print(f"Cooldown: {COOLDOWN_SECS}s between actions")
     print("=" * 60)
 
@@ -47,7 +47,7 @@ def main():
     print(f"Initial internet status: {'CONNECTED' if initial_online else 'DISCONNECTED'}")
     if not initial_online:
         print("Logging in first to establish baseline...")
-        rc, out, el = run_cmd([AUTOLOGIN_BIN])
+        rc, out, el = run_cmd([FORTI_BIN])
         print(out)
         time.sleep(2)
 
@@ -60,8 +60,8 @@ def main():
             print(f"\n--- [Iteration {i:02d}/{ITERATIONS:02d}] ---")
             
             # 1. Logout
-            print(f"[{time.strftime('%H:%M:%S')}] Executing: autologin -logout")
-            rc, out, logout_dur = run_cmd([AUTOLOGIN_BIN, "-logout"])
+            print(f"[{time.strftime('%H:%M:%S')}] Executing: forti -logout")
+            rc, out, logout_dur = run_cmd([FORTI_BIN, "-logout"])
             print(f"Logout exit={rc} ({logout_dur:.3f}s):\n{out}")
             if rc != 0:
                 print(f"[WARN] Logout returned non-zero code {rc}")
@@ -72,8 +72,8 @@ def main():
             time.sleep(COOLDOWN_SECS)
 
             # 2. Login
-            print(f"[{time.strftime('%H:%M:%S')}] Executing: autologin")
-            rc, out, login_dur = run_cmd([AUTOLOGIN_BIN])
+            print(f"[{time.strftime('%H:%M:%S')}] Executing: forti")
+            rc, out, login_dur = run_cmd([FORTI_BIN])
             print(f"Login exit={rc} ({login_dur:.3f}s):\n{out}")
             login_times.append(login_dur)
 

@@ -24,7 +24,7 @@ Content-Length: 0
 When an endpoint is in an unauthenticated or logged-out state:
 - Many FortiGate installations drop all outbound UDP/TCP port 53 packets directed to external public resolvers (e.g. `1.1.1.1`, `8.8.8.8`).
 - Probing domain names (such as `http://cp.cloudflare.com/generate_204`) can cause the host OS resolver to hang for 5 to 10 seconds waiting for a response that will never arrive.
-- **Direct Gateway IP Fallback**: To guarantee sub-second discovery, `autologin` implements a direct gateway fallback. If the external probe times out or encounters a DNS error, it queries the gateway IP directly on FortiOS HTTP captive portal redirect port `1000`:
+- **Direct Gateway IP Fallback**: To guarantee sub-second discovery, `forti` implements a direct gateway fallback. If the external probe times out or encounters a DNS error, it queries the gateway IP directly on FortiOS HTTP captive portal redirect port `1000`:
   ```http
   GET / HTTP/1.1
   Host: 192.168.55.253:1000

@@ -1,6 +1,6 @@
 # Fortinet Auto-Login Documentation Index
 
-Welcome to the technical documentation for **Fortinet Auto-Login** (`autologin`), a high-performance, resilient, cross-platform CLI and background daemon written in Go.
+Welcome to the technical documentation for **Fortinet Auto-Login** (`forti`), a high-performance, resilient, cross-platform CLI and background daemon written in Go.
 
 ---
 
@@ -22,25 +22,25 @@ Welcome to the technical documentation for **Fortinet Auto-Login** (`autologin`)
 
 ```bash
 # Authenticate with captive portal (default, prompts on first run)
-autologin
+forti
 
 # Inspect network, Fortinet detection & active session
-autologin -status
+forti -status
 
 # View & update campus configuration
-autologin -config
-autologin -config set-host 192.168.55.253:1003
+forti -config
+forti -config set-host 192.168.55.253:1003
 
 # Install OS background service (macOS / Linux / Windows)
-autologin -service install
+forti -service install
 
 # Run continuous polling daemon in foreground
-autologin -daemon -interval 30s
+forti -daemon -interval 30s
 
 # Connect Cloudflare WARP with auto-rotation (always disconnect first)
-autologin -warp-disconnect
-autologin -warp
+forti -warp-disconnect
+forti -warp
 
 # View / follow background service logs
-autologin -logs -f
+forti -logs -f
 ```

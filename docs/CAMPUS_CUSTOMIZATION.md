@@ -1,6 +1,6 @@
 # Campus Customization & Failover Endpoints Guide
 
-This guide explains how to customize **Fortinet Auto-Login** (`autologin`) for different university campuses, corporate offices, or branch locations, and how the multi-endpoint failover engine ensures high availability even when primary external check services experience outages.
+This guide explains how to customize **Fortinet Auto-Login** (`forti`) for different university campuses, corporate offices, or branch locations, and how the multi-endpoint failover engine ensures high availability even when primary external check services experience outages.
 
 ---
 
@@ -16,13 +16,13 @@ Fortinet FortiGate firewalls are deployed globally, but network administrators c
 
 ## 2. Configuration Architecture
 
-`autologin` maintains a central configuration file at:
+`forti` maintains a central configuration file at:
 - **macOS / Linux**: `~/.fortinet-autologin/config.json`
 - **Windows**: `%USERPROFILE%\.fortinet-autologin\config.json`
 
 ### Default Configuration Schema
 
-When initialized without a config file, `autologin` uses the following defaults (defined in `src/config.go`):
+When initialized without a config file, `forti` uses the following defaults (defined in `src/config.go`):
 
 ```json
 {
@@ -42,7 +42,7 @@ Additional fallback probe URLs can be appended to `check_urls` in `config.json` 
 
 ## 3. Connectivity Probes & Failover Endpoints
 
-By default, `autologin` uses a single lightweight `204 No Content` probe (`http://cp.cloudflare.com/generate_204`) to minimize latency and payload size. You can append extra fallback URLs to `check_urls` in `config.json`; `getPortal()` (`src/network.go`) walks `check_urls` in order (retrying each up to `max_retries` times) and stops on the first conclusive answer.
+By default, `forti` uses a single lightweight `204 No Content` probe (`http://cp.cloudflare.com/generate_204`) to minimize latency and payload size. You can append extra fallback URLs to `check_urls` in `config.json`; `getPortal()` (`src/network.go`) walks `check_urls` in order (retrying each up to `max_retries` times) and stops on the first conclusive answer.
 
 `classifyCheckResponse()` (`src/network.go`) recognizes all standard OS/browser captive-portal check formats:
 
@@ -78,11 +78,11 @@ flowchart TD
 
 ## 4. Configuration Management via CLI
 
-`autologin` provides dedicated CLI commands to inspect and update configuration settings:
+`forti` provides dedicated CLI commands to inspect and update configuration settings:
 
 ### View Current Configuration
 ```bash
-autologin -config
+forti -config
 ```
 *Output:*
 ```text
@@ -92,7 +92,7 @@ Campus Gateway Host:  192.168.55.253:1003
 Daemon Interval:      45s (used when -interval is not given)
 Request Timeout:      4s
 Max HTTP Retries:     2
-Allowed Wi-Fi SSIDs:  Any network (change with: autologin -ssid "A,B")
+Allowed Wi-Fi SSIDs:  Any network (change with: forti -ssid "A,B")
 
 Connectivity Check Endpoints (Primary & Fallbacks):
   [1] http://cp.cloudflare.com/generate_204 (Primary)
@@ -101,9 +101,9 @@ Edit the config file directly to change timeouts, retries, interval or check URL
 ```
 
 ### Update Campus Gateway Host
-To point `autologin` to a different campus gateway IP or port:
+To point `forti` to a different campus gateway IP or port:
 ```bash
-autologin -config set-host 10.0.1.1:1003
+forti -config set-host 10.0.1.1:1003
 ```
 *Output:*
 ```text
@@ -113,13 +113,13 @@ autologin -config set-host 10.0.1.1:1003
 ### Reset to Factory Defaults
 To restore original default campus settings:
 ```bash
-autologin -config reset
+forti -config reset
 ```
 
 ### Temporary Host Override (Single Run)
 If you are temporarily connected to another campus network or testing a gateway:
 ```bash
-autologin -host 172.16.0.254:1003
+forti -host 172.16.0.254:1003
 ```
 
 ---
@@ -140,8 +140,8 @@ For headless servers, Docker containers, or CI/CD pipelines, settings can be ove
 
 ### Scenario A: University with Alternate Subnet (`10.10.1.1:1003`)
 ```bash
-autologin -config set-host 10.10.1.1:1003
-autologin
+forti -config set-host 10.10.1.1:1003
+forti
 ```
 
 ### Scenario B: Multi-CDN / Custom Intranet Probes

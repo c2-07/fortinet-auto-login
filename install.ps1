@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 $repo = "c2-07/fortinet-auto-login"
 $installDir = "$HOME\.fortinet-autologin\bin"
-$binName = "autologin.exe"
+$binName = "forti.exe"
 $targetPath = Join-Path $installDir $binName
 
 Write-Host @"
@@ -98,6 +98,6 @@ if (($env:Path -split ';') -notcontains $installDir) {
 }
 
 Write-Host "`nInstallation complete!" -ForegroundColor Green
-Write-Host "[INFO] Run: autologin to log in to your Fortinet captive portal." -ForegroundColor Cyan
-Write-Host "[INFO] Run: autologin -h to view available commands." -ForegroundColor Cyan
-Write-Host "[INFO] To install background service, run: autologin -service install" -ForegroundColor Cyan
+Write-Host "[INFO] Run: forti to log in to your Fortinet captive portal." -ForegroundColor Cyan
+Write-Host "[INFO] Run: forti -h to view available commands." -ForegroundColor Cyan
+Write-Host "[INFO] To install background service, run: forti -service install" -ForegroundColor Cyan

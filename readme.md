@@ -2,7 +2,7 @@
 
 **Never type your campus or office Fortinet Wi-Fi login page again.**
 
-`autologin` is a fast, lightweight tool for **macOS, Linux, and Windows** that automatically signs you into Fortinet (FortiGate) captive portals, keeps your session alive in the background, and can even get Cloudflare WARP working on restrictive networks.
+`forti` is a fast, lightweight tool for **macOS, Linux, and Windows** that automatically signs you into Fortinet (FortiGate) captive portals, keeps your session alive in the background, and can even get Cloudflare WARP working on restrictive networks.
 
 <img width="1462" height="919" alt="fortinet-auto-login CLI screenshot" src="https://github.com/user-attachments/assets/87e70954-728b-4462-aa9d-c99ab4e67793" />
 
@@ -10,7 +10,7 @@
 
 ## Main Features
 
-- **One-Command Login:** Enter your username and password once; `autologin` saves them privately on your computer and signs you in automatically from then on.
+- **One-Command Login:** Enter your username and password once; `forti` saves them privately on your computer and signs you in automatically from then on.
 - **Set-and-Forget Background Service:** Automatically detects when you connect to Wi-Fi, wake your laptop from sleep, or get timed out by the firewall — and logs you right back in.
 - **Session Keepalive:** Proactively refreshes your Fortinet session before it expires so downloads, calls, and games don't drop.
 - **Wi-Fi Network Filter (SSID Allow-List):** Optionally limit auto-login to specific Wi-Fi names (e.g. your campus or hostel Wi-Fi) so it stays idle on home/mobile networks.
@@ -36,8 +36,8 @@ irm https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.ps1
 
 What the installer does:
 - Detects your OS and CPU (`x86_64` / `ARM64`) automatically.
-- Downloads the latest pre-built `autologin` binary.
-- Adds `autologin` to your `PATH` (restart your terminal window if `autologin` isn't recognized right away).
+- Downloads the latest pre-built `forti` binary.
+- Adds `forti` to your `PATH` (restart your terminal window if `forti` isn't recognized right away).
 
 ---
 
@@ -45,20 +45,20 @@ What the installer does:
 
 ### Step 1: Log In for the First Time
 ```bash
-autologin
+forti
 ```
 On the first run, it will ask for your Fortinet portal username and password, save them locally (readable only by your user account), and connect you to the internet.
 
 ### Step 2: Turn On Automatic Background Login
 ```bash
-autologin -service install
+forti -service install
 ```
-That's it! From now on, `autologin` runs quietly in the background whenever you log into your computer:
+That's it! From now on, `forti` runs quietly in the background whenever you log into your computer:
 - **macOS:** Runs via native `launchd` (reacts instantly to Wi-Fi changes).
 - **Linux:** Runs as a user `systemd` service with automatic restart.
 - **Windows:** Runs via Windows Task Scheduler (works on battery, no 72-hour stop limit, no popup window).
 
-> To stop the background service later, run `autologin -service uninstall`.
+> To stop the background service later, run `forti -service uninstall`.
 
 ---
 
@@ -66,24 +66,24 @@ That's it! From now on, `autologin` runs quietly in the background whenever you 
 
 ### Check Connection & Session Status
 ```bash
-autologin -status
+forti -status
 ```
 Shows whether you have internet access, if a Fortinet gateway is detected, and whether you have an active session.
 
 ### Only Auto-Login on Specific Wi-Fi Networks
 ```bash
-autologin -ssid "Campus-WiFi,Hostel-5G"
+forti -ssid "Campus-WiFi,Hostel-5G"
 ```
 To clear the filter and allow any network again:
 ```bash
-autologin -ssid ""
+forti -ssid ""
 ```
 
 ### Switch Accounts or Log Out
 ```bash
-autologin -logout                    # Log out of the current session
-autologin -u newuser -p newpass      # Update saved credentials and log in
-autologin -clear-creds               # Delete saved credentials & session cache
+forti -logout                    # Log out of the current session
+forti -u newuser -p newpass      # Update saved credentials and log in
+forti -clear-creds               # Delete saved credentials & session cache
 ```
 
 ### Connect Cloudflare WARP on Restricted Networks
@@ -91,29 +91,29 @@ autologin -clear-creds               # Delete saved credentials & session cache
 > Always disconnect any existing WARP session **first**. A stale or blocked tunnel can hide the Fortinet login page from detection.
 
 ```bash
-autologin -warp-disconnect   # 1. Cleanly disconnect WARP & restore normal routing
-autologin -warp              # 2. Log in to Fortinet (if needed) and find a working WARP endpoint
+forti -warp-disconnect   # 1. Cleanly disconnect WARP & restore normal routing
+forti -warp              # 2. Log in to Fortinet (if needed) and find a working WARP endpoint
 ```
-`autologin -warp` rotates through Cloudflare Anycast IPs and firewall-friendly ports (`500`, `4500`, `1701`, etc.) until real internet traffic flows. When you're done, `autologin -warp-disconnect` disconnects WARP and restores your default WARP settings.
+`forti -warp` rotates through Cloudflare Anycast IPs and firewall-friendly ports (`500`, `4500`, `1701`, etc.) until real internet traffic flows. When you're done, `forti -warp-disconnect` disconnects WARP and restores your default WARP settings.
 
 ### Use a Different Campus / Portal Address
 ```bash
-autologin -config set-host 10.0.0.1:1003   # Save a new default gateway
-autologin -config                          # View current settings
-autologin -config reset                    # Reset back to defaults
+forti -config set-host 10.0.0.1:1003   # Save a new default gateway
+forti -config                          # View current settings
+forti -config reset                    # Reset back to defaults
 ```
 
 ### View Background Logs
 ```bash
-autologin -logs          # Show last 40 log lines
-autologin -logs -f       # Watch logs live (press Ctrl+C to stop)
-autologin -logs -clear   # Clear log history
+forti -logs          # Show last 40 log lines
+forti -logs -f       # Watch logs live (press Ctrl+C to stop)
+forti -logs -clear   # Clear log history
 ```
 
 ### Update or Completely Uninstall
 ```bash
-autologin -upgrade       # Download and install the latest release in-place
-autologin -uninstall     # Remove background service, saved credentials, config, logs, PATH entry & binary
+forti -upgrade       # Download and install the latest release in-place
+forti -uninstall     # Remove background service, saved credentials, config, logs, PATH entry & binary
 ```
 *(Pass `-y` with `-uninstall` to skip the confirmation prompt.)*
 
@@ -122,7 +122,7 @@ autologin -uninstall     # Remove background service, saved credentials, config,
 ## Command Reference
 
 ```text
-autologin [options]
+forti [options]
 ```
 
 | Command / Flag | Shorthand | Description |
@@ -148,14 +148,14 @@ autologin [options]
 | `-config reset` | | Reset configuration to factory defaults |
 | `-host <host:port>` | `-portal` | Temporarily override campus gateway host for a single run |
 | `-upgrade` | | Check GitHub Releases and upgrade the binary in-place |
-| `-uninstall` | | Completely remove `autologin`, its service, data, logs, and PATH entry (`-y` to skip prompt) |
+| `-uninstall` | | Completely remove `forti`, its service, data, logs, and PATH entry (`-y` to skip prompt) |
 | `-version` | `-v` | Print version, commit, and build timestamp |
 
 ---
 
 # Developer & Technical Guide
 
-Everything below is intended for developers, contributors, and power users who want to customize, build, or inspect how `autologin` works internally.
+Everything below is intended for developers, contributors, and power users who want to customize, build, or inspect how `forti` works internally.
 
 ## Architecture Overview
 
@@ -170,7 +170,7 @@ Everything below is intended for developers, contributors, and power users who w
   - Tracks session `countdown` and `refreshed_at` to issue proactive keepalive requests before expiry.
 - **Cross-Platform Service Integration (`src/platform.go`, `src/elevate_*.go`):**
   - **macOS:** `~/Library/LaunchAgents/com.fortinet.autologin.plist` watching SystemConfiguration `WatchPaths` + `StartInterval` fallback watchdog.
-  - **Linux:** `~/.config/systemd/user/fortinet-autologin.service` running `autologin -daemon` with `Restart=always`.
+  - **Linux:** `~/.config/systemd/user/fortinet-autologin.service` running `forti -daemon` with `Restart=always`.
   - **Windows:** Task Scheduler 1.2 XML encoded as **UTF-16LE with BOM** (`schtasks /create /xml`), configured with `DisallowStartIfOnBatteries=false`, `StopIfGoingOnBatteries=false`, `ExecutionTimeLimit=PT0S`, `Hidden=true`, and `RestartOnFailure`.
 - **Concurrency & State (`src/lock_*.go`, `src/credentials.go`, `src/logger.go`):**
   - Advisory OS file locks (`syscall.Flock` on Unix, exclusive `syscall.CreateFile` with `sharemode=0` on Windows) prevent overlapping `auth`, `daemon`, and `warp` operations.
@@ -218,8 +218,8 @@ Overrides apply at runtime without modifying `config.json`:
 git clone https://github.com/c2-07/fortinet-auto-login.git
 cd fortinet-auto-login
 
-make build        # Build ./autologin with version ldflags
-make install      # Build and install to ~/.local/bin/autologin
+make build        # Build ./forti with version ldflags
+make install      # Build and install to ~/.local/bin/forti
 make test         # Run full test suite (go test -v ./...)
 make test-race    # Run tests with Go race detector
 make bench        # Run benchmarks

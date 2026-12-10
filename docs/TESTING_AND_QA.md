@@ -1,6 +1,6 @@
 # Testing, Verification & QA Engineering Report
 
-This document details the Go test suite, fixture verification, cross-platform Docker/Wine scripts, benchmarks, and CI quality gates for **Fortinet Auto-Login** (`autologin`).
+This document details the Go test suite, fixture verification, cross-platform Docker/Wine scripts, benchmarks, and CI quality gates for **Fortinet Auto-Login** (`forti`).
 
 ---
 
@@ -74,12 +74,12 @@ Isolated Linux and Windows (Wine) integration scripts live in [`tests/`](../test
 
 ### 4.1 Linux (`tests/docker_linux_test.sh`)
 Runs inside a Debian/Go container:
-- Executes `go test -v ./...` and builds `./autologin`.
+- Executes `go test -v ./...` and builds `./forti`.
 - Verifies `systemd` user service unit creation and removal.
-- Starts `autologin -daemon -interval 1s`, confirms `daemon.lock` mutual exclusion against a duplicate daemon while allowing manual CLI runs, verifies `/tmp/autologin.log`, tests `-logs -n 10` and `-logs -clear`, validates clean `SIGTERM` lock removal, and verifies stale lock recovery after `SIGKILL`.
+- Starts `forti -daemon -interval 1s`, confirms `daemon.lock` mutual exclusion against a duplicate daemon while allowing manual CLI runs, verifies `/tmp/autologin.log`, tests `-logs -n 10` and `-logs -clear`, validates clean `SIGTERM` lock removal, and verifies stale lock recovery after `SIGKILL`.
 
 ### 4.2 Windows under Wine (`tests/docker_windows_test.sh` & `tests/Dockerfile.windows`)
-Cross-compiles `GOOS=windows GOARCH=amd64 go build -o autologin.exe ./src`, builds a minimal `bcryptprimitives.dll` (`ProcessPrng`) shim for Wine, and verifies:
+Cross-compiles `GOOS=windows GOARCH=amd64 go build -o forti.exe ./src`, builds a minimal `bcryptprimitives.dll` (`ProcessPrng`) shim for Wine, and verifies:
 - PE binary execution (`-version`, `-help`, `-status`).
 - Background `-daemon` execution, exclusive `CreateFile` (`sharemode=0`) lock contention, concurrent manual execution, `%TEMP%\autologin.log` output, and clean shutdown.
 
@@ -92,6 +92,6 @@ The CI workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs
 1. **Format Check** (Linux): `gofmt -l .` (must produce zero unformatted files).
 2. **Static Analysis**: `go vet ./...`.
 3. **Unit & CLI Tests**: `go test -v ./...`.
-4. **Build Verification**: `go build -v -o autologin ./src`.
+4. **Build Verification**: `go build -v -o forti ./src`.
 
 Release builds ([`.github/workflows/release.yml`](../.github/workflows/release.yml)) trigger on `v*` tags and cross-compile 6 static (`CGO_ENABLED=0`) artifacts (`linux`/`darwin`/`windows` × `amd64`/`arm64`) with `SHA256SUMS.txt`.

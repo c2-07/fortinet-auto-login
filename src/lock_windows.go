@@ -32,7 +32,7 @@ func acquireProcessLock(name string) (*ProcessLock, error) {
 	)
 	if err != nil {
 		if errno, ok := err.(syscall.Errno); ok && (errno == errSharingViolation || errno == errLockViolation) {
-			return nil, fmt.Errorf("another instance of autologin is already running")
+			return nil, fmt.Errorf("another instance of forti is already running")
 		}
 		// Fallback to user app directory if temp lock dir fails
 		fallbackDir := filepath.Join(getAppDir(), "locks")
@@ -52,7 +52,7 @@ func acquireProcessLock(name string) (*ProcessLock, error) {
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("another instance of autologin is already running")
+		return nil, fmt.Errorf("another instance of forti is already running")
 	}
 
 	f := os.NewFile(uintptr(handle), lockPath)
