@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -460,6 +462,110 @@ func TestDisconnectWarpForLogin(t *testing.T) {
 		}
 		if disconnectWarpForLogin(true) {
 			t.Errorf("expected disconnectWarpForLogin()=false when warp-cli status errors")
+		}
+	})
+}
+
+func TestWarpConnectTimeoutForAttempt(t *testing.T) {
+	tests := []struct {
+		switchIdx int
+		want      time.Duration
+	}{
+		{-1, 3 * time.Second},
+		{0, 3 * time.Second},
+		{1, 3500 * time.Millisecond},
+		{2, 4 * time.Second},
+		{5, 5500 * time.Millisecond},
+		{10, 8 * time.Second},
+		{20, 8 * time.Second},
+	}
+
+	for _, tt := range tests {
+		got := warpConnectTimeoutForAttempt(tt.switchIdx)
+		if got != tt.want {
+			t.Errorf("warpConnectTimeoutForAttempt(%d) = %v, want %v", tt.switchIdx, got, tt.want)
+		}
+	}
+}
+
+func TestInternetConnectivityParallel(t *testing.T) {
+	origProbes := warpConnectivityProbes
+	defer func() { warpConnectivityProbes = origProbes }()
+
+	t.Run("fast probe wins while others hang", func(t *testing.T) {
+		slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+				w.WriteHeader(http.StatusOK)
+			}
+		}))
+		defer slowSrv.Close()
+
+		fastSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		defer fastSrv.Close()
+
+		warpConnectivityProbes = []connectivityProbe{
+			{url: slowSrv.URL, expectedCode: http.StatusOK},
+			{url: slowSrv.URL, expectedCode: http.StatusOK, expectedBody: "success"},
+			{url: fastSrv.URL, expectedCode: http.StatusNoContent},
+		}
+
+		start := time.Now()
+		if !testInternetConnectivity(1 * time.Second) {
+			t.Fatalf("expected testInternetConnectivity to return true when fast probe succeeds")
+		}
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+			t.Errorf("expected fast probe to win immediately, took %v", elapsed)
+		}
+	})
+
+	t.Run("captive portal 200 body mismatch and redirect do not false-positive", func(t *testing.T) {
+		portalSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("<html>Fortinet Login</html>"))
+		}))
+		defer portalSrv.Close()
+
+		redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://192.168.55.253:1003/fgtauth?abc", http.StatusFound)
+		}))
+		defer redirectSrv.Close()
+
+		warpConnectivityProbes = []connectivityProbe{
+			{url: redirectSrv.URL, expectedCode: http.StatusOK},
+			{url: portalSrv.URL, expectedCode: http.StatusOK, expectedBody: "success"},
+			{url: portalSrv.URL, expectedCode: http.StatusNoContent},
+		}
+
+		if testInternetConnectivity(500 * time.Millisecond) {
+			t.Errorf("expected false when all probes fail status/body validation")
+		}
+	})
+
+	t.Run("all hanging probes bounded by single timeout window", func(t *testing.T) {
+		hangSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+			}
+		}))
+		defer hangSrv.Close()
+
+		warpConnectivityProbes = []connectivityProbe{
+			{url: hangSrv.URL, expectedCode: http.StatusOK},
+			{url: hangSrv.URL, expectedCode: http.StatusOK, expectedBody: "success"},
+			{url: hangSrv.URL, expectedCode: http.StatusNoContent},
+		}
+
+		start := time.Now()
+		if testInternetConnectivity(150 * time.Millisecond) {
+			t.Errorf("expected false when all probes time out")
+		}
+		if elapsed := time.Since(start); elapsed > 380*time.Millisecond {
+			t.Errorf("expected parallel probes to time out in ~150ms (single window), took %v", elapsed)
 		}
 	})
 }

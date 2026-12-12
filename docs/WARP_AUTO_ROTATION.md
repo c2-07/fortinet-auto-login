@@ -130,10 +130,10 @@ flowchart TD
 
 ### Key Execution Stages
 
-1. **Connection & Receive-Byte Polling (`warp-cli status` + `warp-cli tunnel stats`)**:
-   - After `warp-cli connect`, `forti` polls `warp-cli status` up to 10 times (800 ms apart) and checks `warp-cli tunnel stats`. As soon as `Connected` reports non-zero `Received:` bytes, it immediately proceeds to HTTP probing; if `Received: 0B` persists through 6 polls (~4.8 s), it still proceeds to HTTP probing so endpoints that require outbound traffic to finish the WireGuard handshake are tested before being marked blackholed.
-2. **Active 3-Probe HTTP Verification (`testInternetConnectivity`, 3s timeout)**:
-   - Does not trust `warp-cli status` alone. Runs a sequential 3-probe check with redirects disabled:
+1. **Progressive Connection & Receive-Byte Polling (`warp-cli status` + `warp-cli tunnel stats`)**:
+   - After `warp-cli connect`, `forti` uses a progressive connect timeout starting at `3.0s` on the first candidate and increasing by `+500ms` per switch up to `8.0s` (polling every `500ms`). As soon as `Connected` reports non-zero `Received:` bytes, it immediately proceeds to HTTP probing; if `Received: 0B` persists through ~60% of the current connect window, it still proceeds to HTTP probing so endpoints that require outbound traffic to finish the WireGuard handshake are tested before being marked blackholed.
+2. **Parallel 3-Probe HTTP Verification (`testInternetConnectivity`, 3s timeout)**:
+   - Does not trust `warp-cli status` alone. Runs all 3 probes concurrently with redirects disabled and a shared `3s` timeout (first valid response wins, canceling the rest):
      1. `https://1.1.1.1/cdn-cgi/trace` (expects HTTP `200`, bypasses DNS issues)
      2. `http://detectportal.firefox.com/success.txt` (expects HTTP `200` **and** exact body `"success"` to prevent captive-portal 200 false positives)
      3. `https://cp.cloudflare.com/generate_204` (expects HTTP `204`)

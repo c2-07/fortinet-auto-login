@@ -41,6 +41,29 @@ var (
 	warpDisconnectSettleDelay  = 400 * time.Millisecond
 )
 
+// Timing knobs for progressive WARP endpoint rotation, overrideable in tests.
+var (
+	warpConnectInitialTimeout = 3 * time.Second
+	warpConnectTimeoutStep    = 500 * time.Millisecond
+	warpConnectMaxTimeout     = 8 * time.Second
+	warpConnectPollInterval   = 500 * time.Millisecond
+	warpSwitchCooldown        = 300 * time.Millisecond
+)
+
+// warpConnectTimeoutForAttempt returns a progressive connect wait duration
+// starting fast at warpConnectInitialTimeout and stepping up by
+// warpConnectTimeoutStep on each switch up to warpConnectMaxTimeout.
+func warpConnectTimeoutForAttempt(switchIndex int) time.Duration {
+	if switchIndex < 0 {
+		switchIndex = 0
+	}
+	timeout := warpConnectInitialTimeout + time.Duration(switchIndex)*warpConnectTimeoutStep
+	if timeout > warpConnectMaxTimeout {
+		return warpConnectMaxTimeout
+	}
+	return timeout
+}
+
 type warpConnectionState int
 
 const (
@@ -263,39 +286,76 @@ func generateCandidateEndpoints() []string {
 	return candidates
 }
 
+type connectivityProbe struct {
+	url          string
+	expectedCode int
+	expectedBody string // if non-empty, trimmed response body must match case-insensitively
+}
+
+var warpConnectivityProbes = []connectivityProbe{
+	// Probe 1: Direct IP query to Cloudflare trace (bypasses DNS issues)
+	{url: "https://1.1.1.1/cdn-cgi/trace", expectedCode: http.StatusOK},
+	// Probe 2: Standard HTTP connectivity check (verify body so captive portal 200s don't false-positive)
+	{url: "http://detectportal.firefox.com/success.txt", expectedCode: http.StatusOK, expectedBody: "success"},
+	// Probe 3: Cloudflare generate 204
+	{url: "https://cp.cloudflare.com/generate_204", expectedCode: http.StatusNoContent},
+}
+
 // testInternetConnectivity verifies live outbound HTTP reachability through the tunnel.
+// Probes run concurrently with a shared timeout so the first valid response wins and
+// blackholed endpoints fail within a single timeout window rather than N*timeout.
 func testInternetConnectivity(timeout time.Duration) bool {
+	if len(warpConnectivityProbes) == 0 {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
 	client := &http.Client{
-		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy:             http.ProxyFromEnvironment,
+			DisableKeepAlives: true,
+		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
 
-	// Probe 1: Direct IP query to Cloudflare trace
-	resp, err := client.Get("https://1.1.1.1/cdn-cgi/trace")
-	if err == nil {
-		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			return true
-		}
+	results := make(chan bool, len(warpConnectivityProbes))
+	for _, p := range warpConnectivityProbes {
+		probe := p
+		go func() {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, probe.url, nil)
+			if err != nil {
+				results <- false
+				return
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				results <- false
+				return
+			}
+			var body []byte
+			if probe.expectedBody != "" {
+				body, _ = io.ReadAll(io.LimitReader(resp.Body, 4096))
+			}
+			_ = resp.Body.Close()
+
+			if resp.StatusCode != probe.expectedCode {
+				results <- false
+				return
+			}
+			if probe.expectedBody != "" && !strings.EqualFold(strings.TrimSpace(string(body)), probe.expectedBody) {
+				results <- false
+				return
+			}
+			results <- true
+		}()
 	}
 
-	// Probe 2: Standard HTTP connectivity check (verify body so captive portal 200s don't false-positive)
-	resp2, err2 := client.Get("http://detectportal.firefox.com/success.txt")
-	if err2 == nil {
-		body, _ := io.ReadAll(io.LimitReader(resp2.Body, 4096))
-		_ = resp2.Body.Close()
-		if resp2.StatusCode == http.StatusOK && strings.EqualFold(strings.TrimSpace(string(body)), "success") {
-			return true
-		}
-	}
-
-	// Probe 3: Cloudflare generate 204
-	resp3, err3 := client.Get("https://cp.cloudflare.com/generate_204")
-	if err3 == nil {
-		_ = resp3.Body.Close()
-		if resp3.StatusCode == http.StatusNoContent {
+	for range warpConnectivityProbes {
+		if <-results {
 			return true
 		}
 	}
@@ -627,25 +687,40 @@ func FixAndConnectWarp() bool {
 			break
 		}
 
-		logf("\033[34m[WARP]\033[0m   Testing endpoint [%d/%d]: %s...", i+1, len(endpoints), ep)
+		connectTimeout := warpConnectTimeoutForAttempt(i)
+		logf("\033[34m[WARP]\033[0m   Testing endpoint [%d/%d]: %s (wait: %s)...", i+1, len(endpoints), ep, connectTimeout)
 		if i > 0 {
 			_, _ = cmdRunner("warp-cli", "disconnect")
-			time.Sleep(300 * time.Millisecond)
+			if warpSwitchCooldown > 0 {
+				time.Sleep(warpSwitchCooldown)
+			}
 		}
 
 		_, _ = cmdRunner("warp-cli", "tunnel", "endpoint", "set", ep)
 		_, _ = cmdRunner("warp-cli", "connect")
 
 		connected := false
-		for attempt := 0; attempt < 10; attempt++ {
-			time.Sleep(800 * time.Millisecond)
+		pollInterval := warpConnectPollInterval
+		if pollInterval <= 0 {
+			pollInterval = 500 * time.Millisecond
+		}
+		maxAttempts := int(connectTimeout / pollInterval)
+		if maxAttempts < 1 {
+			maxAttempts = 1
+		}
+		zeroByteGraceAttempt := (maxAttempts * 3) / 5
+		if zeroByteGraceAttempt < 1 {
+			zeroByteGraceAttempt = 1
+		}
+		for attempt := 0; attempt < maxAttempts; attempt++ {
+			time.Sleep(pollInterval)
 			chk, _ := cmdRunner("warp-cli", "status")
 			chkStr := string(chk)
 
 			if parseWarpStatus(chkStr) == warpStateConnected {
 				statsOut, _ := cmdRunner("warp-cli", "tunnel", "stats")
 				statsStr := string(statsOut)
-				if !strings.Contains(statsStr, "Received: 0B") || attempt >= 5 {
+				if !strings.Contains(statsStr, "Received: 0B") || attempt >= zeroByteGraceAttempt {
 					connected = true
 					break
 				}
