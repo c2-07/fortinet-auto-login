@@ -151,7 +151,7 @@ func handleConfigCommand(cmd, val string) {
 		printConfig()
 	case "set-host":
 		if val == "" {
-			fmt.Println("\033[31m[FAIL]\033[0m   Usage: forti -config set-host <host:port>")
+			fmt.Println("\033[31m[FAIL]\033[0m   Usage: forti config set-host <host:port>")
 			os.Exit(1)
 		}
 		if err := setPortalHost(val); err != nil {

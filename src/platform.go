@@ -291,7 +291,7 @@ func serviceStatusWindows() {
 	out, err := exec.Command("schtasks", "/query", "/tn", taskName, "/fo", "csv", "/nh").Output()
 	if err != nil {
 		fmt.Println("\033[33m[INFO]\033[0m   Background service: Not installed")
-		fmt.Println("\033[36m[TIP]\033[0m    Run: forti -service install")
+		fmt.Println("\033[36m[TIP]\033[0m    Run: forti service install")
 		return
 	}
 
@@ -309,7 +309,7 @@ func serviceStatusDarwin() {
 	plistPath := filepath.Join(os.Getenv("HOME"), "Library", "LaunchAgents", "com.fortinet.autologin.plist")
 	if _, err := os.Stat(plistPath); os.IsNotExist(err) {
 		fmt.Println("\033[33m[INFO]\033[0m   Background service: Not installed")
-		fmt.Println("\033[36m[TIP]\033[0m    Run: forti -service install")
+		fmt.Println("\033[36m[TIP]\033[0m    Run: forti service install")
 		return
 	}
 
@@ -326,7 +326,7 @@ func serviceStatusLinux() {
 	servicePath := filepath.Join(home, ".config", "systemd", "user", "fortinet-autologin.service")
 	if _, err := os.Stat(servicePath); os.IsNotExist(err) {
 		fmt.Println("\033[33m[INFO]\033[0m   Background service: Not installed")
-		fmt.Println("\033[36m[TIP]\033[0m    Run: forti -service install")
+		fmt.Println("\033[36m[TIP]\033[0m    Run: forti service install")
 		return
 	}
 

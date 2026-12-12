@@ -160,7 +160,7 @@ fi
 echo ""
 echo -e "${GREEN}${BOLD}Installation complete!${NC}"
 echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}forti${NC} to log in to your Fortinet captive portal."
-echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}forti -h${NC} to view available commands."
+echo -e "${BLUE}[INFO]${NC} Run: ${BOLD}forti help${NC} to view available commands."
 
 if [ "${PATH_MODIFIED}" -eq 1 ] || [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
     echo -e "${YELLOW}[NOTE]${NC} Restart your terminal or run: ${BOLD}export PATH=\"\$HOME/.local/bin:\$PATH\"${NC} to use 'forti' directly."

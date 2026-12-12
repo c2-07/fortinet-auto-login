@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -54,8 +55,20 @@ func TestFlags(t *testing.T) {
 			wantExit:   0,
 		},
 		{
+			name:       "version subcommand",
+			args:       []string{"version"},
+			wantStdout: "fortinet-auto-login dev, commit none, built at unknown",
+			wantExit:   0,
+		},
+		{
 			name:       "missing credentials requires both",
 			args:       []string{"-u", "user"},
+			wantStdout: "-username and -password require each other",
+			wantExit:   1,
+		},
+		{
+			name:       "login subcommand missing password",
+			args:       []string{"login", "-u", "user"},
 			wantStdout: "-username and -password require each other",
 			wantExit:   1,
 		},
@@ -66,10 +79,34 @@ func TestFlags(t *testing.T) {
 			wantExit:   0,
 		},
 		{
-			name:       "service status subcommand",
+			name:       "help subcommand",
+			args:       []string{"help"},
+			wantStdout: "Usage: forti",
+			wantExit:   0,
+		},
+		{
+			name:       "service status legacy flag",
 			args:       []string{"-service", "status"},
 			wantStdout: "Background service:",
 			wantExit:   0,
+		},
+		{
+			name:       "service status subcommand",
+			args:       []string{"service", "status"},
+			wantStdout: "Background service:",
+			wantExit:   0,
+		},
+		{
+			name:       "config subcommand",
+			args:       []string{"config"},
+			wantStdout: "Campus & Engine Configuration",
+			wantExit:   0,
+		},
+		{
+			name:       "unknown subcommand exits 1",
+			args:       []string{"not-a-command"},
+			wantStdout: "Unknown command:",
+			wantExit:   1,
 		},
 		{
 			name:       "invalid flag exits 2",
@@ -151,9 +188,26 @@ func TestNetworkAndDaemonFlags(t *testing.T) {
 			killAfter:  500 * time.Millisecond,
 		},
 		{
+			name:       "daemon subcommand with -i flag",
+			args:       []string{"daemon", "-i", "1s"},
+			wantStdout: "Daemon started",
+			killAfter:  500 * time.Millisecond,
+		},
+		{
 			name:       "status mode",
 			args:       []string{"-status"},
 			wantStdout: "Network & Fortinet Status",
+		},
+		{
+			name:       "status subcommand",
+			args:       []string{"status"},
+			wantStdout: "Network & Fortinet Status",
+		},
+		{
+			name:       "logout subcommand fails with exit 1 when unreachable",
+			args:       []string{"logout"},
+			wantStdout: "No session. Using random magic.",
+			wantExit:   1,
 		},
 	}
 
@@ -393,6 +447,106 @@ func TestServiceMode(t *testing.T) {
 		cmdQueryAfter := exec.Command("schtasks", "/query", "/tn", "FortinetAutoLogin")
 		if err := cmdQueryAfter.Run(); err == nil {
 			t.Errorf("expected FortinetAutoLogin task to be deleted, but schtasks /query succeeded")
+		}
+	})
+}
+
+func TestNormalizeArgsAndConfigExtract(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{
+			name: "warp subcommand",
+			in:   []string{"warp"},
+			want: []string{"-warp"},
+		},
+		{
+			name: "warp legacy flag",
+			in:   []string{"-warp"},
+			want: []string{"-warp"},
+		},
+		{
+			name: "warp disconnect nested subcommand",
+			in:   []string{"warp", "disconnect"},
+			want: []string{"-warp-disconnect"},
+		},
+		{
+			name: "warp-disconnect hyphenated subcommand",
+			in:   []string{"warp-disconnect"},
+			want: []string{"-warp-disconnect"},
+		},
+		{
+			name: "daemon subcommand with interval flag",
+			in:   []string{"daemon", "-i", "5s"},
+			want: []string{"-daemon", "-i", "5s"},
+		},
+		{
+			name: "logs subcommand with flags",
+			in:   []string{"logs", "-f", "-n", "20"},
+			want: []string{"-logs", "-f", "-n", "20"},
+		},
+		{
+			name: "logs clear nested subcommand",
+			in:   []string{"logs", "clear"},
+			want: []string{"-logs", "-clear"},
+		},
+		{
+			name: "service install subcommand",
+			in:   []string{"service", "install"},
+			want: []string{"-service", "install"},
+		},
+		{
+			name: "service-status legacy flag",
+			in:   []string{"-service-status"},
+			want: []string{"-service", "status"},
+		},
+		{
+			name: "uninstall subcommand with -y flag",
+			in:   []string{"uninstall", "-y"},
+			want: []string{"-uninstall", "-y"},
+		},
+		{
+			name: "login subcommand with credential flags",
+			in:   []string{"login", "-u", "status", "-p", "warp"},
+			want: []string{"-u", "status", "-p", "warp"},
+		},
+		{
+			name: "flag before subcommand preserves flag value",
+			in:   []string{"-host", "10.0.0.1:1003", "status"},
+			want: []string{"-host", "10.0.0.1:1003", "-status"},
+		},
+		{
+			name: "unknown positional argument preserved for error reporting",
+			in:   []string{"unknowncmd"},
+			want: []string{"unknowncmd"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := normalizeArgs(tt.in)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("normalizeArgs(%v) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("extractConfigCommand", func(t *testing.T) {
+		sub, val, ok := extractConfigCommand([]string{"config", "set-host", "10.0.0.1:1003"})
+		if !ok || sub != "set-host" || val != "10.0.0.1:1003" {
+			t.Errorf("got (%q, %q, %v), want (set-host, 10.0.0.1:1003, true)", sub, val, ok)
+		}
+
+		sub, val, ok = extractConfigCommand([]string{"-config", "reset"})
+		if !ok || sub != "reset" || val != "" {
+			t.Errorf("got (%q, %q, %v), want (reset, \"\", true)", sub, val, ok)
+		}
+
+		// Must not match when "config" is the value of -u
+		if _, _, ok := extractConfigCommand([]string{"-u", "config", "-p", "secret"}); ok {
+			t.Errorf("expected extractConfigCommand to ignore value of -u")
 		}
 	})
 }

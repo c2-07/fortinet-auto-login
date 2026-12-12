@@ -19,88 +19,249 @@ var (
 )
 
 func printCustomUsage() {
-	fmt.Println("Usage: forti [options]")
+	fmt.Println("Usage: forti [command] [flags]")
 	fmt.Println("\nAuthentication & Session:")
-	fmt.Println("  forti                    Log in to captive portal (default, prompts on first run)")
-	fmt.Println("  forti -u <user> -p <pwd> Update saved credentials and authenticate")
-	fmt.Println("  forti -ssid \"A,B\"        Restrict auto-login to specific Wi-Fi SSIDs (\"\" to clear)")
-	fmt.Println("  forti -clear-creds       Delete saved credentials and active session cache")
-	fmt.Println("  forti -logout            Log out of current captive portal session")
+	fmt.Println("  forti                         Log in to captive portal (default, prompts on first run)")
+	fmt.Println("  forti login [-u <u> -p <p>]   Update saved credentials and authenticate")
+	fmt.Println("  forti clear-creds             Delete saved credentials and active session cache")
+	fmt.Println("  forti logout                  Log out of current captive portal session")
 	fmt.Println("\nNetwork & Diagnostics:")
-	fmt.Println("  forti -status            Inspect network, Fortinet detection & active session")
+	fmt.Println("  forti status                  Inspect network, Fortinet detection & active session")
 	fmt.Println("\nBackground Service & Daemon:")
-	fmt.Println("  forti -service install   Install event-driven background service (macOS / Linux / Windows)")
-	fmt.Println("  forti -service uninstall Remove background service")
-	fmt.Println("  forti -service status    Inspect background service state")
-	fmt.Println("  forti -daemon [-i 10s]   Run continuous polling daemon in foreground")
-	fmt.Println("\nCloudflare WARP Circumvention:")
-	fmt.Println("  forti -warp              Intelligently rotate Anycast IPs & ports to connect Cloudflare WARP")
-	fmt.Println("  forti -warp-disconnect   Disconnect WARP and restore normal network routing")
+	fmt.Println("  forti service install         Install background service (macOS / Linux / Windows)")
+	fmt.Println("  forti service uninstall       Remove background service")
+	fmt.Println("  forti service status          Inspect background service state")
+	fmt.Println("  forti daemon [-i 10s]         Run continuous polling daemon in foreground")
+	fmt.Println("\nCloudflare WARP:")
+	fmt.Println("  forti warp                    Rotate Anycast IPs & ports to connect Cloudflare WARP")
+	fmt.Println("  forti warp disconnect         Disconnect WARP and restore normal network routing")
 	fmt.Println("\nLogs & Maintenance:")
-	fmt.Println("  forti -logs [-n 40]      View background service logs (default: last 40 lines)")
-	fmt.Println("  forti -logs -f           Live stream / follow logs (like tail -f)")
-	fmt.Println("  forti -logs -clear       Clear background log file")
-	fmt.Println("\nConfiguration & Campus Settings:")
-	fmt.Println("  forti -config            View active configuration and probe endpoints")
-	fmt.Println("  forti -config set-host <h> Update campus gateway host (e.g. 192.168.55.253:1003)")
-	fmt.Println("  forti -config reset      Reset configuration to factory defaults")
-	fmt.Println("  forti -host <host:port>  Temporarily override campus gateway host for this run")
-	fmt.Println("  forti -upgrade           Check for and install the latest release from GitHub")
-	fmt.Println("  forti -uninstall [-y]    Completely uninstall forti and remove all data")
-	fmt.Println("  forti -version           Print version information")
+	fmt.Println("  forti logs [-n 40]            View background service logs (default: last 40 lines)")
+	fmt.Println("  forti logs -f                 Live stream / follow logs (like tail -f)")
+	fmt.Println("  forti logs clear              Clear background log file")
+	fmt.Println("  forti config                  View active configuration and probe endpoints")
+	fmt.Println("  forti config set-host <h>     Update campus gateway host (e.g. 192.168.55.253:1003)")
+	fmt.Println("  forti config reset            Reset configuration to factory defaults")
+	fmt.Println("  forti upgrade                 Check for and install the latest release from GitHub")
+	fmt.Println("  forti uninstall [-y]          Completely uninstall forti and remove all data")
+	fmt.Println("  forti version                 Print version information")
+	fmt.Println("  forti help                    Show this help message")
+	fmt.Println("\nFlags:")
+	fmt.Println("  -u, -username <user>          Portal username (use with -p)")
+	fmt.Println("  -p, -password <pwd>           Portal password (use with -u)")
+	fmt.Println("  -ssid \"A,B\"                   Restrict auto-login to specific Wi-Fi SSIDs (\"\" to clear)")
+	fmt.Println("  -host, -portal <host:port>    Temporarily override campus gateway host for this run")
+	fmt.Println("  -i, -interval <dur>           Polling interval for daemon (default: 10s or config.json)")
+	fmt.Println("  -n <lines>                    Number of log lines to display with logs (0 for all)")
+	fmt.Println("  -f, -follow                   Follow log output live with logs")
+	fmt.Println("  -y, -yes                      Skip confirmation prompt with uninstall")
+	fmt.Println("  -h, -help                     Show this help message")
+	fmt.Println("\nNote: Legacy flag forms for commands (e.g. forti -warp, forti -status) remain supported.")
 	fmt.Println("")
+}
+
+// valueFlags lists flags that consume the following token as their value when
+// not written as -flag=value. Used so flag values (e.g. `-u status`) are never
+// mistaken for subcommands.
+var valueFlags = map[string]bool{
+	"host":     true,
+	"portal":   true,
+	"username": true,
+	"u":        true,
+	"password": true,
+	"p":        true,
+	"ssid":     true,
+	"service":  true,
+	"interval": true,
+	"i":        true,
+	"n":        true,
+}
+
+// subcommandToFlag maps bare subcommands to their equivalent CLI flag so both
+// `forti <cmd>` and legacy `forti -<cmd>` work identically.
+var subcommandToFlag = map[string]string{
+	"logout":            "-logout",
+	"clear-creds":       "-clear-creds",
+	"reset-creds":       "-clear-creds",
+	"delete-creds":      "-clear-creds",
+	"status":            "-status",
+	"detect":            "-status",
+	"daemon":            "-daemon",
+	"keepalive":         "-keepalive",
+	"warp":              "-warp",
+	"warp-disconnect":   "-warp-disconnect",
+	"logs":              "-logs",
+	"upgrade":           "-upgrade",
+	"uninstall":         "-uninstall",
+	"version":           "-version",
+	"help":              "-h",
+	"auto":              "-auto",
+	"install":           "-install",
+	"service-install":   "-install",
+	"service-uninstall": "-service-uninstall",
+}
+
+// extractConfigCommand detects `config`, `-config`, or `--config` (skipping
+// values of other flags) and returns its optional subcommand and value.
+func extractConfigCommand(args []string) (subCmd, subVal string, found bool) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if strings.HasPrefix(arg, "-") {
+			name := strings.TrimLeft(arg, "-")
+			if strings.ToLower(name) == "config" {
+				if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+					subCmd = args[i+1]
+					if i+2 < len(args) && !strings.HasPrefix(args[i+2], "-") {
+						subVal = args[i+2]
+					}
+				}
+				return subCmd, subVal, true
+			}
+			if !strings.Contains(name, "=") && valueFlags[name] && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		if strings.ToLower(arg) == "config" {
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				subCmd = args[i+1]
+				if i+2 < len(args) && !strings.HasPrefix(args[i+2], "-") {
+					subVal = args[i+2]
+				}
+			}
+			return subCmd, subVal, true
+		}
+	}
+	return "", "", false
+}
+
+// normalizeArgs translates subcommand invocations (e.g. `forti warp`,
+// `forti warp disconnect`, `forti daemon -i 5s`, `forti logs clear`) into
+// standard flag arguments so Go's flag package parses trailing flags reliably
+// while preserving full backwards compatibility with legacy `-<cmd>` forms.
+func normalizeArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			out = append(out, args[i:]...)
+			break
+		}
+		if strings.HasPrefix(arg, "-") {
+			name := strings.ToLower(strings.TrimLeft(arg, "-"))
+			switch name {
+			case "service-install":
+				out = append(out, "-install")
+				continue
+			case "service-status":
+				out = append(out, "-service", "status")
+				continue
+			case "warp":
+				if i+1 < len(args) {
+					next := strings.ToLower(args[i+1])
+					if next == "disconnect" {
+						out = append(out, "-warp-disconnect")
+						i++
+						continue
+					}
+					if next == "connect" {
+						out = append(out, "-warp")
+						i++
+						continue
+					}
+				}
+				out = append(out, arg)
+				continue
+			case "logs":
+				out = append(out, arg)
+				if i+1 < len(args) {
+					switch strings.ToLower(args[i+1]) {
+					case "clear", "clean":
+						out = append(out, "-clear")
+						i++
+					case "follow":
+						out = append(out, "-f")
+						i++
+					}
+				}
+				continue
+			}
+
+			out = append(out, arg)
+			if !strings.Contains(name, "=") && valueFlags[name] && i+1 < len(args) {
+				i++
+				out = append(out, args[i])
+			}
+			continue
+		}
+
+		lower := strings.ToLower(arg)
+		switch lower {
+		case "login":
+			// Default action is login; drop subcommand so trailing flags parse cleanly.
+			continue
+		case "service":
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				out = append(out, "-service", args[i])
+			} else {
+				out = append(out, "-service", "")
+			}
+			continue
+		case "service-status":
+			out = append(out, "-service", "status")
+			continue
+		case "warp":
+			if i+1 < len(args) {
+				next := strings.ToLower(args[i+1])
+				if next == "disconnect" {
+					out = append(out, "-warp-disconnect")
+					i++
+					continue
+				}
+				if next == "connect" {
+					out = append(out, "-warp")
+					i++
+					continue
+				}
+			}
+			out = append(out, "-warp")
+			continue
+		case "logs":
+			out = append(out, "-logs")
+			if i+1 < len(args) {
+				switch strings.ToLower(args[i+1]) {
+				case "clear", "clean":
+					out = append(out, "-clear")
+					i++
+				case "follow":
+					out = append(out, "-f")
+					i++
+				}
+			}
+			continue
+		default:
+			if mapped, ok := subcommandToFlag[lower]; ok {
+				out = append(out, mapped)
+			} else {
+				out = append(out, arg)
+			}
+		}
+	}
+	return out
 }
 
 func main() {
 	// Custom usage output
 	flag.Usage = printCustomUsage
 
-	// Check manual service subcommands before flag.Parse()
-	if len(os.Args) > 1 {
-		arg1 := strings.ToLower(os.Args[1])
-		switch arg1 {
-		case "install", "-install", "--install", "service-install", "-service-install", "--service-install":
-			installAgent()
-			return
-		case "service-uninstall", "-service-uninstall", "--service-uninstall":
-			uninstallAgent()
-			return
-		case "service-status", "-service-status", "--service-status":
-			serviceStatus()
-			return
-		case "service", "-service", "--service":
-			if len(os.Args) > 2 {
-				sub := strings.ToLower(os.Args[2])
-				if sub == "install" {
-					installAgent()
-					return
-				}
-				if sub == "uninstall" || sub == "remove" {
-					uninstallAgent()
-					return
-				}
-				if sub == "status" {
-					serviceStatus()
-					return
-				}
-			}
-		}
-	}
-
-	// Check manual -config subcommand before flag.Parse() to support sub-arguments
-	for i, arg := range os.Args[1:] {
-		if arg == "-config" || arg == "--config" {
-			subCmd := ""
-			subVal := ""
-			if i+2 < len(os.Args) && !strings.HasPrefix(os.Args[i+2], "-") {
-				subCmd = os.Args[i+2]
-				if i+3 < len(os.Args) && !strings.HasPrefix(os.Args[i+3], "-") {
-					subVal = os.Args[i+3]
-				}
-			}
-			handleConfigCommand(subCmd, subVal)
-			return
-		}
+	// Check config / -config subcommand before flag parsing to support sub-arguments
+	if subCmd, subVal, ok := extractConfigCommand(os.Args[1:]); ok {
+		handleConfigCommand(subCmd, subVal)
+		return
 	}
 
 	// Host override
@@ -179,7 +340,12 @@ func main() {
 	var autoFlag bool
 	flag.BoolVar(&autoFlag, "auto", false, "internal: run once automatically for background triggers")
 
-	flag.Parse()
+	_ = flag.CommandLine.Parse(normalizeArgs(os.Args[1:]))
+
+	if flag.NArg() > 0 {
+		fmt.Printf("\033[31m[FAIL]\033[0m   Unknown command: %q. Run 'forti help' for usage.\n", flag.Arg(0))
+		os.Exit(1)
+	}
 
 	flagsSet := make(map[string]bool)
 	flag.Visit(func(f *flag.Flag) {
@@ -256,7 +422,7 @@ func main() {
 	}
 
 	// 4. Service Management (consolidated)
-	if serviceFlag != "" || installFlag || serviceUninstallFlag {
+	if flagsSet["service"] || serviceFlag != "" || installFlag || serviceUninstallFlag {
 		action := strings.ToLower(serviceFlag)
 		if installFlag || action == "install" {
 			installAgent()
@@ -417,9 +583,9 @@ func runStandardLogin() bool {
 	}
 
 	if warpWasActive {
-		logf("\033[36m[WARP]\033[0m   Reconnecting Cloudflare WARP via -warp mode...")
+		logf("\033[36m[WARP]\033[0m   Reconnecting Cloudflare WARP via warp mode...")
 		if !reconnectWarpFunc() {
-			logf("\033[33m[WARN]\033[0m   Fortinet login succeeded, but WARP reconnection failed. Run 'forti -warp' to retry.")
+			logf("\033[33m[WARN]\033[0m   Fortinet login succeeded, but WARP reconnection failed. Run 'forti warp' to retry.")
 		}
 	}
 	return true

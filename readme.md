@@ -14,9 +14,9 @@
 - **Set-and-Forget Background Service:** Automatically detects when you connect to Wi-Fi, wake your laptop from sleep, or get timed out by the firewall — and logs you right back in.
 - **Session Keepalive:** Proactively refreshes your Fortinet session before it expires so downloads, calls, and games don't drop.
 - **Wi-Fi Network Filter (SSID Allow-List):** Optionally limit auto-login to specific Wi-Fi names (e.g. your campus or hostel Wi-Fi) so it stays idle on home/mobile networks.
-- **Cloudflare WARP Bypass:** Automatically tests Cloudflare endpoints and firewall-friendly ports to establish a working WARP tunnel when standard ports are blocked.
+- **Cloudflare WARP Bypass & Auto-Recovery:** Automatically tests Cloudflare endpoints and firewall-friendly ports to establish a working WARP tunnel, and cleanly disconnects/reconnects WARP around Fortinet portal logins so an active or stuck tunnel never blocks re-authentication.
 - **Works on Any Fortinet Campus:** Configure your own portal gateway address in one command.
-- **Easy Updates & Clean Removal:** Built-in self-updater (`-upgrade`) and a full uninstaller (`-uninstall`) that leaves zero files behind.
+- **Easy Updates & Clean Removal:** Built-in self-updater (`forti upgrade`) and a full uninstaller (`forti uninstall`) that leaves zero files behind.
 
 ---
 
@@ -51,14 +51,14 @@ On the first run, it will ask for your Fortinet portal username and password, sa
 
 ### Step 2: Turn On Automatic Background Login
 ```bash
-forti -service install
+forti service install
 ```
 That's it! From now on, `forti` runs quietly in the background whenever you log into your computer:
 - **macOS:** Runs via native `launchd` (reacts instantly to Wi-Fi changes).
 - **Linux:** Runs as a user `systemd` service with automatic restart.
 - **Windows:** Runs via Windows Task Scheduler (works on battery, no 72-hour stop limit, no popup window).
 
-> To stop the background service later, run `forti -service uninstall`.
+> To stop the background service later, run `forti service uninstall`.
 
 ---
 
@@ -66,7 +66,7 @@ That's it! From now on, `forti` runs quietly in the background whenever you log 
 
 ### Check Connection & Session Status
 ```bash
-forti -status
+forti status
 ```
 Shows whether you have internet access, if a Fortinet gateway is detected, and whether you have an active session.
 
@@ -81,75 +81,85 @@ forti -ssid ""
 
 ### Switch Accounts or Log Out
 ```bash
-forti -logout                    # Log out of the current session
-forti -u newuser -p newpass      # Update saved credentials and log in
-forti -clear-creds               # Delete saved credentials & session cache
+forti logout                        # Log out of the current session
+forti login -u newuser -p newpass   # Update saved credentials and log in
+forti clear-creds                   # Delete saved credentials & session cache
 ```
 
 ### Connect Cloudflare WARP on Restricted Networks
-> [!IMPORTANT]
-> Always disconnect any existing WARP session **first**. A stale or blocked tunnel can hide the Fortinet login page from detection.
-
 ```bash
-forti -warp-disconnect   # 1. Cleanly disconnect WARP & restore normal routing
-forti -warp              # 2. Log in to Fortinet (if needed) and find a working WARP endpoint
+forti warp              # Log in to Fortinet (if needed) and find a working WARP endpoint
+forti warp disconnect   # Cleanly disconnect WARP & restore normal routing/settings
 ```
-`forti -warp` rotates through Cloudflare Anycast IPs and firewall-friendly ports (`500`, `4500`, `1701`, etc.) until real internet traffic flows. When you're done, `forti -warp-disconnect` disconnects WARP and restores your default WARP settings.
+`forti warp` rotates through Cloudflare Anycast IPs and firewall-friendly ports (`500`, `4500`, `1701`, `2408`) until real internet traffic flows. When logging in via `forti` or `forti daemon`, if `warp-cli` is installed and currently connected or trying to connect, `forti` automatically disconnects WARP first, completes the Fortinet login, and reconnects via `forti warp` (leaving WARP disconnected if it was already off).
 
 ### Use a Different Campus / Portal Address
 ```bash
-forti -config set-host 10.0.0.1:1003   # Save a new default gateway
-forti -config                          # View current settings
-forti -config reset                    # Reset back to defaults
+forti config set-host 10.0.0.1:1003   # Save a new default gateway
+forti config                          # View current settings
+forti config reset                    # Reset back to defaults
 ```
 
 ### View Background Logs
 ```bash
-forti -logs          # Show last 40 log lines
-forti -logs -f       # Watch logs live (press Ctrl+C to stop)
-forti -logs -clear   # Clear log history
+forti logs          # Show last 40 log lines
+forti logs -f       # Watch logs live (press Ctrl+C to stop)
+forti logs clear    # Clear log history
 ```
 
 ### Update or Completely Uninstall
 ```bash
-forti -upgrade       # Download and install the latest release in-place
-forti -uninstall     # Remove background service, saved credentials, config, logs, PATH entry & binary
+forti upgrade       # Download and install the latest release in-place
+forti uninstall     # Remove background service, saved credentials, config, logs, PATH entry & binary
 ```
-*(Pass `-y` with `-uninstall` to skip the confirmation prompt.)*
+*(Pass `-y` with `forti uninstall` to skip the confirmation prompt.)*
 
 ---
 
 ## Command Reference
 
 ```text
-forti [options]
+forti [command] [flags]
 ```
 
-| Command / Flag | Shorthand | Description |
+> Legacy flag forms for commands (e.g. `forti -warp`, `forti -status`, `forti -service install`) remain supported for backwards compatibility.
+
+### Commands
+
+| Command | Aliases / Legacy Form | Description |
 | :--- | :--- | :--- |
-| *(no arguments)* | | Log in to captive portal (prompts for credentials on first run) |
-| `-u <user> -p <pass>` | `-username`, `-password` | Update saved credentials and log in |
+| `forti` / `forti login` | | Log in to captive portal (prompts for credentials on first run) |
+| `forti clear-creds` | `reset-creds`, `delete-creds`, `-clear-creds` | Delete saved credentials and active session cache |
+| `forti logout` | `-logout`, `-l` | Log out of the current captive portal session |
+| `forti status` | `detect`, `-status` | Show internet status, Fortinet gateway detection & active session |
+| `forti service install` | `install`, `-service install` | Install the OS background service (macOS / Linux / Windows) |
+| `forti service uninstall` | `service-uninstall`, `-service uninstall` | Remove the OS background service |
+| `forti service status` | `service-status`, `-service status` | Check whether the background service is installed and running |
+| `forti daemon` | `-daemon`, `-d` | Run the continuous monitoring daemon in the foreground (checks every `10s`) |
+| `forti warp` | `-warp` | Auto-rotate Cloudflare WARP Anycast IPs & ports until connected |
+| `forti warp disconnect` | `warp-disconnect`, `-warp-disconnect` | Disconnect WARP and restore default WARP settings & routing |
+| `forti logs` | `-logs` | View recent background service logs (use `-n <count>` or `-f` to follow) |
+| `forti logs clear` | `forti logs -clear`, `-clean` | Clear the background log file |
+| `forti config` | `-config` | Display active gateway host, timeouts, retries, SSID filter & probe URLs |
+| `forti config set-host <h>` | `-config set-host <h>` | Permanently set campus gateway host (e.g. `192.168.55.253:1003`) |
+| `forti config reset` | `-config reset` | Reset configuration to factory defaults |
+| `forti upgrade` | `-upgrade` | Check GitHub Releases and upgrade the binary in-place |
+| `forti uninstall` | `-uninstall` | Completely remove `forti`, its service, data, logs, and PATH entry (`-y` to skip prompt) |
+| `forti version` | `-version`, `-v` | Print version, commit, and build timestamp |
+| `forti help` | `-h`, `-help` | Show CLI usage and available commands/flags |
+
+### Flags
+
+| Flag | Shorthand | Description |
+| :--- | :--- | :--- |
+| `-username <user>` | `-u` | Portal username (use with `-p` to save credentials and log in) |
+| `-password <pass>` | `-p` | Portal password (use with `-u`) |
 | `-ssid "A,B"` | | Restrict background auto-login to specific Wi-Fi SSIDs (`""` to clear) |
-| `-clear-creds` | `-reset-creds`, `-delete-creds` | Delete saved credentials and active session cache |
-| `-logout` | `-l` | Log out of the current captive portal session |
-| `-status` | `-detect` | Show internet status, Fortinet gateway detection & active session |
-| `-service install` | `-install` | Install the OS background service (macOS / Linux / Windows) |
-| `-service uninstall` | `-service-uninstall` | Remove the OS background service |
-| `-service status` | `-service-status` | Check whether the background service is installed and running |
-| `-daemon` | `-d` | Run the adaptive monitoring daemon in the foreground |
-| `-interval <dur>` | `-i 30s` | Set base polling interval for `-daemon` (default: `45s` or `config.json`) |
-| `-warp` | | Auto-rotate Cloudflare WARP Anycast IPs & ports until connected |
-| `-warp-disconnect` | | Disconnect WARP and restore default WARP settings & routing |
-| `-logs` | | View recent background service logs (use `-n <count>` for line count) |
-| `-logs -f` | `-follow` | Stream background logs live (like `tail -f`) |
-| `-logs -clear` | `-clean` | Clear the background log file |
-| `-config` | | Display active gateway host, timeouts, retries, SSID filter & probe URLs |
-| `-config set-host <h>` | | Permanently set campus gateway host (e.g. `192.168.55.253:1003`) |
-| `-config reset` | | Reset configuration to factory defaults |
 | `-host <host:port>` | `-portal` | Temporarily override campus gateway host for a single run |
-| `-upgrade` | | Check GitHub Releases and upgrade the binary in-place |
-| `-uninstall` | | Completely remove `forti`, its service, data, logs, and PATH entry (`-y` to skip prompt) |
-| `-version` | `-v` | Print version, commit, and build timestamp |
+| `-interval <dur>` | `-i 10s` | Set polling interval for `forti daemon` (default: `10s` or `config.json`) |
+| `-n <lines>` | | Number of log lines to display with `forti logs` (default: `40`, `0` for all) |
+| `-follow` | `-f` | Stream background logs live with `forti logs` (like `tail -f`) |
+| `-yes` | `-y` | Skip confirmation prompt with `forti uninstall` |
 
 ---
 
@@ -160,10 +170,10 @@ Everything below is intended for developers, contributors, and power users who w
 ## Architecture Overview
 
 - **Single-Binary Go CLI:** Written in Go (`go 1.26+`) with a minimal dependency footprint (`golang.org/x/term` for secure password input).
-- **Fast-Path Logout Detection & Adaptive Daemon (`src/daemon.go`):**
+- **Fast-Path Logout Detection & Monitoring Daemon (`src/daemon.go`):**
   - **Zero-Packet Local Watcher:** Snapshots active non-loopback network interface addresses every `2s` (`<0.1ms`, zero network I/O) and monitors wall-clock jumps (`>15s`) to detect Wi-Fi roaming, DHCP renewals, VPN/WARP toggles, and sleep/wake events immediately.
-  - **Lightweight Outbound Probe:** Uses a reused HTTP keep-alive client against a `204` endpoint (`http://cp.cloudflare.com/generate_204` by default, `0`-byte body, ~25–55ms). When logged in, it skips heavy gateway TLS probes entirely.
-  - **Exponential Backoff:** Healthy sessions back off polling intervals (`base → 2× → 4×`, capped at `5m`), automatically clamped so proactive `/keepalive?<magic>` refreshes are never missed. Any network event, wake, or auth drop resets the interval to `base`.
+  - **Regular 10s Connectivity Check:** Uses a reused HTTP keep-alive client against a `204` endpoint (`http://cp.cloudflare.com/generate_204` by default, `0`-byte body, ~25–55ms) every `10s` (configurable via `-i` / `config.json`), skipping heavy gateway TLS probes while logged in and issuing proactive `/keepalive?<magic>` refreshes before expiry.
+  - **WARP-Aware Re-Authentication:** When on a Fortinet network without internet, checks if `warp-cli` is connected or connecting, disconnects WARP before portal authentication, and reconnects via `forti warp` only if WARP was originally active.
 - **Fortinet Protocol Handling (`src/network.go`, `src/detect.go`, `src/session.go`):**
   - Parses captive portal redirects (`fgtauth` / `magic` tokens) and submits portal credentials directly.
   - Falls back to direct gateway probing when DNS is blackholed.
@@ -191,7 +201,7 @@ Configuration is stored at `~/.fortinet-autologin/config.json` (created automati
   "check_urls": [
     "http://cp.cloudflare.com/generate_204"
   ],
-  "daemon_interval_secs": 45,
+  "daemon_interval_secs": 10,
   "request_timeout_secs": 4,
   "max_retries": 2
 }

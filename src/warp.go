@@ -380,7 +380,7 @@ func recoverViaWiFiCycle() bool {
 		resetWarpSettings()
 		logf("\033[33m[INFO]\033[0m   Could not toggle Wi-Fi automatically (permission or OS restriction).")
 		logf("         Default WARP settings have been restored. Please toggle Wi-Fi OFF and ON in system settings,")
-		logf("         then re-run 'forti' and 'forti -warp'.")
+		logf("         then re-run 'forti' and 'forti warp'.")
 		return false
 	}
 
