@@ -51,40 +51,47 @@ func TestFastCheckAuthState(t *testing.T) {
 	})
 }
 
-func TestAdaptiveSchedule(t *testing.T) {
-	sched := newAdaptiveSchedule(30*time.Second, 5*time.Minute)
-	if sched.current != 30*time.Second {
-		t.Fatalf("initial current = %v, want 30s", sched.current)
-	}
+func TestDaemonRegularInterval(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("USERPROFILE", tmpDir)
 
-	// Exponential backoff capped at 5m
-	sched.onHealthy() // 1m
-	sched.onHealthy() // 2m
-	sched.onHealthy() // 4m
-	sched.onHealthy() // 5m (capped)
-	if sched.current != 5*time.Minute {
-		t.Errorf("capped current = %v, want 5m", sched.current)
-	}
+	var probeHits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&probeHits, 1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	t.Setenv("FORTINET_CHECK_URL", srv.URL)
 
-	// Clamp to keepalive deadline when session expires in 3 minutes (margin 2m -> refresh in 1m)
-	now := time.Now()
-	s := session{
-		Countdown:   300,
-		RefreshedAt: now.Add(-120 * time.Second).Unix(), // 180s left; refresh at 120s left -> 60s from now
-	}
-	delay := sched.nextDelay(s, now, 2*time.Minute)
-	if delay < 55*time.Second || delay > 65*time.Second {
-		t.Errorf("nextDelay = %v, expected ~60s clamped to keepalive deadline", delay)
-	}
+	origWatch := localWatchInterval
+	origFP := networkFingerprintFunc
+	defer func() {
+		localWatchInterval = origWatch
+		networkFingerprintFunc = origFP
+	}()
 
-	// Event resets backoff immediately
-	sched.onEvent()
-	if sched.current != 30*time.Second {
-		t.Errorf("after onEvent current = %v, want 30s", sched.current)
+	localWatchInterval = 15 * time.Millisecond
+	networkFingerprintFunc = func() string { return "en0=192.168.1.10/24" }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		// Fixed 40ms interval: without exponential backoff, at least 4 probes should fire in ~220ms.
+		daemon(ctx, 40*time.Millisecond)
+		close(done)
+	}()
+
+	time.Sleep(220 * time.Millisecond)
+	cancel()
+	<-done
+
+	if got := atomic.LoadInt32(&probeHits); got < 4 {
+		t.Errorf("expected regular fixed-interval polling (>=4 probes in 220ms at 40ms interval), got %d", got)
 	}
 }
 
-func TestAdaptiveDaemon_ReactsImmediatelyToNetworkChange(t *testing.T) {
+func TestDaemon_ReactsImmediatelyToNetworkChange(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
 	t.Setenv("USERPROFILE", tmpDir)

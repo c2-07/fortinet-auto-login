@@ -11,7 +11,6 @@ import (
 
 const (
 	keepaliveRefreshMargin = 2 * time.Minute
-	maxAdaptiveInterval    = 5 * time.Minute
 	wakeJumpThreshold      = 15 * time.Second
 )
 
@@ -48,70 +47,20 @@ func networkFingerprint() string {
 	return strings.Join(entries, ";")
 }
 
-// adaptiveSchedule backs off network polling while the session is healthy and
-// resets immediately on any network event, wake-from-sleep, or auth drop.
-type adaptiveSchedule struct {
-	base    time.Duration
-	current time.Duration
-	max     time.Duration
-}
-
-func newAdaptiveSchedule(base, max time.Duration) *adaptiveSchedule {
-	if base <= 0 {
-		base = DefaultDaemonIntervalSecs * time.Second
-	}
-	if max < base {
-		max = base
-	}
-	return &adaptiveSchedule{base: base, current: base, max: max}
-}
-
-func (a *adaptiveSchedule) onHealthy() {
-	next := a.current * 2
-	if next > a.max {
-		next = a.max
-	}
-	a.current = next
-}
-
-func (a *adaptiveSchedule) onEvent() {
-	a.current = a.base
-}
-
-// nextDelay returns how long to wait before the next outbound probe, clamping
-// the delay so a saved session's proactive keepalive is never missed.
-func (a *adaptiveSchedule) nextDelay(s session, now time.Time, margin time.Duration) time.Duration {
-	delay := a.current
-	if s.RefreshedAt > 0 && s.Countdown > 0 {
-		lifetime := time.Duration(s.Countdown) * time.Second
-		m := margin
-		if half := lifetime / 2; m > half {
-			m = half
-		}
-		refreshAt := time.Unix(s.RefreshedAt, 0).Add(lifetime - m)
-		untilRefresh := refreshAt.Sub(now)
-		if untilRefresh > 0 && untilRefresh < delay {
-			if untilRefresh < time.Second {
-				untilRefresh = time.Second
-			}
-			delay = untilRefresh
-		}
-	}
-	return delay
-}
-
-// daemon runs an adaptive, event-aware monitoring loop:
+// daemon runs a regular, event-aware monitoring loop:
 //   - Local interface/IP changes and system sleep/wake are detected in <=2s
 //     with zero network packets and trigger an immediate connectivity check.
-//   - Outbound probes use a single fast-path HTTP check (~25-55ms, 0-byte body)
-//     with a reused keep-alive client, skipping gateway TLS handshakes while
-//     logged in.
-//   - Poll intervals back off exponentially while healthy (base -> 2x -> 4x up
-//     to 5m), clamped to the session's keepalive deadline.
+//   - Outbound probes run on a regular fixed interval (default 10s), using a
+//     fast-path HTTP check with a reused keep-alive client.
+//   - When on a Fortinet network without internet, WARP (if installed and
+//     connected or connecting) is disconnected before login and reconnected
+//     via -warp mode only if it was originally active.
 func daemon(ctx context.Context, interval time.Duration) {
-	sched := newAdaptiveSchedule(interval, maxAdaptiveInterval)
-	logf("\033[36m[DAEMON]\033[0m Starting adaptive monitoring daemon (base=%s, max=%s)", sched.base, sched.max)
-	logf("\033[36m[INIT]\033[0m   Daemon started (interval=%s)", sched.base)
+	if interval <= 0 {
+		interval = DefaultDaemonIntervalSecs * time.Second
+	}
+	logf("\033[36m[DAEMON]\033[0m Starting background monitoring daemon (interval=%s)", interval)
+	logf("\033[36m[INIT]\033[0m   Daemon started (interval=%s)", interval)
 
 	rotateLogIfNeeded()
 
@@ -121,22 +70,19 @@ func daemon(ctx context.Context, interval time.Duration) {
 	lastWall := time.Now().Round(0)
 
 	runCheck := func() time.Time {
-		healthy := checkDaemonState(client, &wasFortinet)
-		if healthy {
-			sched.onHealthy()
-		} else {
-			sched.onEvent()
-		}
-		s, _ := loadSession()
-		now := time.Now()
-		return now.Add(sched.nextDelay(s, now, keepaliveRefreshMargin))
+		checkDaemonState(client, &wasFortinet)
+		// Refresh baselines after check so WARP/network transitions or long
+		// -warp reconnects initiated by us don't trigger a spurious immediate re-check.
+		lastFP = networkFingerprintFunc()
+		lastWall = time.Now().Round(0)
+		return time.Now().Add(interval)
 	}
 
 	nextProbeAt := runCheck()
 
 	watchInterval := localWatchInterval
-	if sched.base < watchInterval {
-		watchInterval = sched.base
+	if interval < watchInterval {
+		watchInterval = interval
 	}
 	watcher := time.NewTicker(watchInterval)
 	defer watcher.Stop()
@@ -162,7 +108,6 @@ func daemon(ctx context.Context, interval time.Duration) {
 				}
 				logf("\033[36m[NET]\033[0m    Detected %s; verifying session immediately...", reason)
 				InvalidateDetectionCache()
-				sched.onEvent()
 				nextProbeAt = runCheck()
 				continue
 			}
@@ -214,15 +159,65 @@ func isAllowedSSID(allowedRaw string) bool {
 	return ssidMatches(allowedRaw, current)
 }
 
+// authenticateWithWarp acquires the auth lock, disconnects Cloudflare WARP
+// first if warp-cli is installed and connected or trying to connect, performs
+// the Fortinet portal login, and reconnects WARP via -warp mode only if WARP
+// was originally active.
+func authenticateWithWarp(client *http.Client, portalURL string, quiet bool) bool {
+	authLock, err := acquireProcessLock("auth")
+	if err != nil {
+		return false
+	}
+	defer authLock.Release()
+
+	warpWasActive := false
+	var warpLock *ProcessLock
+	if isWarpActive() {
+		// Yield if a manual `forti -warp` operation is already in progress.
+		warpLock, err = acquireProcessLock("warp")
+		if err != nil {
+			if !quiet {
+				logf("\033[33m[WARN]\033[0m   Another WARP operation is currently active. Skipping login attempt.")
+			}
+			return false
+		}
+		defer warpLock.Release()
+
+		warpWasActive = disconnectWarpForLogin(quiet)
+		if warpWasActive {
+			portalURL = ""
+			client = makeClient()
+		}
+	}
+
+	var ok bool
+	if portalURL != "" {
+		ok = loginWithPortal(client, portalURL, quiet, false)
+	} else {
+		ok = loginPortal(quiet, false)
+	}
+	if !ok {
+		return false
+	}
+
+	if warpWasActive {
+		logf("\033[36m[WARP]\033[0m   Reconnecting Cloudflare WARP via -warp mode...")
+		if !reconnectWarpFunc() {
+			logf("\033[33m[WARN]\033[0m   Fortinet login succeeded, but WARP reconnection failed.")
+		}
+	}
+	return true
+}
+
 // checkDaemonState performs a fast-path check first and escalates to full
 // Fortinet detection / login only when logged out or offline. Returns true
-// when the connection is healthy (safe to back off polling).
+// when internet connectivity is healthy.
 func checkDaemonState(client *http.Client, wasFortinet *bool) bool {
 	if allowed := loadExistingSSID(); allowed != "" && !isAllowedSSID(allowed) {
 		return true
 	}
 
-	state, portalURL := fastCheckAuthState(client)
+	state, portalURL := checkInternetState(client)
 	switch state {
 	case authStateLoggedIn:
 		// Already logged in: skip DetectFortinetNetwork() (no 600ms gateway TLS probes)
@@ -235,16 +230,12 @@ func checkDaemonState(client *http.Client, wasFortinet *bool) bool {
 			logf("\033[32m[NET]\033[0m    Fortinet captive portal intercepted; authenticating...")
 			*wasFortinet = true
 		}
-		authLock, err := acquireProcessLock("auth")
-		if err != nil {
-			return false
-		}
-		defer authLock.Release()
-		loginWithPortal(client, portalURL, true, false)
+		authenticateWithWarp(client, portalURL, true)
 		return false
 
 	default:
-		// Offline or DNS blackholed: fall back to full Fortinet detection + direct gateway probe
+		// Offline, DNS blackholed, or WARP stalled: inspect fresh Fortinet presence
+		InvalidateDetectionCache()
 		det := DetectFortinetNetwork()
 		if det.IsFortinetNetwork {
 			if !*wasFortinet {
@@ -259,12 +250,7 @@ func checkDaemonState(client *http.Client, wasFortinet *bool) bool {
 				maybeRefreshSession(keepaliveRefreshMargin)
 				return true
 			}
-			authLock, err := acquireProcessLock("auth")
-			if err != nil {
-				return false
-			}
-			defer authLock.Release()
-			login(true, false)
+			authenticateWithWarp(client, "", true)
 			return false
 		}
 		if *wasFortinet {
@@ -298,25 +284,20 @@ func runAutoMode() {
 		return
 	}
 
-	// Fast path: 1 lightweight HTTP probe (~25-55ms), zero gateway TLS probes if logged in
+	// Fast path: lightweight HTTP probe, zero gateway TLS probes if logged in
 	client := makeClient()
-	state, portalURL := fastCheckAuthState(client)
+	state, portalURL := checkInternetState(client)
 	switch state {
 	case authStateLoggedIn:
 		maybeRefreshSession(keepaliveRefreshMargin)
 		return
 
 	case authStateLoggedOut:
-		authLock, err := acquireProcessLock("auth")
-		if err != nil {
-			return
-		}
-		defer authLock.Release()
-		loginWithPortal(client, portalURL, true, false)
+		authenticateWithWarp(client, portalURL, true)
 		return
 	}
 
-	// Fallback when DNS is blackholed or external probe failed
+	// Fallback when DNS is blackholed, offline, or WARP stalled
 	det := DetectFortinetNetwork()
 	if !det.IsFortinetNetwork || det.InternetConnected {
 		if det.InternetConnected {
@@ -325,10 +306,5 @@ func runAutoMode() {
 		return
 	}
 
-	authLock, err := acquireProcessLock("auth")
-	if err != nil {
-		return
-	}
-	defer authLock.Release()
-	login(true, false)
+	authenticateWithWarp(client, "", true)
 }

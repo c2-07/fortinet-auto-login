@@ -18,6 +18,9 @@ func TestConfigDefaultsAndPersistence(t *testing.T) {
 	if len(cfg.CheckURLs) != 1 || cfg.CheckURLs[0] != DefaultCheckURL {
 		t.Errorf("expected check URL %s, got %v", DefaultCheckURL, cfg.CheckURLs)
 	}
+	if cfg.DaemonIntervalSecs != 10 {
+		t.Errorf("expected default daemon interval 10s, got %ds", cfg.DaemonIntervalSecs)
+	}
 
 	// Update host
 	err := setPortalHost("172.16.1.1:1003")

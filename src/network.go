@@ -229,7 +229,47 @@ func fastCheckAuthState(client *http.Client) (authState, string) {
 	}
 }
 
-func login(quiet bool, isRetry bool) bool {
+// checkInternetState checks the primary connectivity URL first via
+// fastCheckAuthState, and falls back to any additional configured check_urls
+// (once each, no retries) before reporting authStateUnknown.
+func checkInternetState(client *http.Client) (authState, string) {
+	state, portal := fastCheckAuthState(client)
+	if state != authStateUnknown {
+		return state, portal
+	}
+
+	cfg := effectiveConfig()
+	if len(cfg.CheckURLs) <= 1 {
+		return authStateUnknown, ""
+	}
+	for _, checkURL := range cfg.CheckURLs[1:] {
+		req, err := http.NewRequest(http.MethodGet, checkURL, nil)
+		if err != nil {
+			continue
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if readErr != nil {
+			continue
+		}
+		result, p := classifyCheckResponse(resp.StatusCode, resp.Header.Get("Location"), string(body))
+		switch result {
+		case probeConnected:
+			return authStateLoggedIn, ""
+		case probePortal:
+			return authStateLoggedOut, p
+		}
+	}
+	return authStateUnknown, ""
+}
+
+// loginPortal performs a pure Fortinet captive portal connectivity check and
+// authentication without modifying Cloudflare WARP state.
+func loginPortal(quiet bool, isRetry bool) bool {
 	client := makeClient()
 
 	if !quiet {
@@ -358,7 +398,7 @@ func loginWithPortal(client *http.Client, portal string, quiet bool, isRetry boo
 				c := promptCredentials()
 				username = c.Username
 				password = c.Password
-				return login(quiet, true)
+				return loginPortal(quiet, true)
 			}
 		}
 
@@ -385,6 +425,7 @@ func loginWithPortal(client *http.Client, portal string, quiet bool, isRetry boo
 		RefreshedAt: time.Now().Unix(),
 	}
 	saveSession(s)
+	InvalidateDetectionCache()
 
 	logf("\033[32m[OK]\033[0m     Auth success (host=%s magic=%s)", s.Host, s.Magic)
 	return true

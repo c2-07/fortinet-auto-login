@@ -32,7 +32,7 @@ func printCustomUsage() {
 	fmt.Println("  forti -service install   Install event-driven background service (macOS / Linux / Windows)")
 	fmt.Println("  forti -service uninstall Remove background service")
 	fmt.Println("  forti -service status    Inspect background service state")
-	fmt.Println("  forti -daemon [-i 45s]   Run continuous polling daemon in foreground")
+	fmt.Println("  forti -daemon [-i 10s]   Run continuous polling daemon in foreground")
 	fmt.Println("\nCloudflare WARP Circumvention:")
 	fmt.Println("  forti -warp              Intelligently rotate Anycast IPs & ports to connect Cloudflare WARP")
 	fmt.Println("  forti -warp-disconnect   Disconnect WARP and restore normal network routing")
@@ -148,8 +148,8 @@ func main() {
 	flag.BoolVar(&daemonFlag, "d", false, "shorthand for -daemon")
 
 	var intervalFlag time.Duration
-	flag.DurationVar(&intervalFlag, "interval", 45*time.Second, "polling interval for -daemon (defaults to config.json)")
-	flag.DurationVar(&intervalFlag, "i", 45*time.Second, "shorthand for -interval")
+	flag.DurationVar(&intervalFlag, "interval", 10*time.Second, "polling interval for -daemon (defaults to config.json)")
+	flag.DurationVar(&intervalFlag, "i", 10*time.Second, "shorthand for -interval")
 
 	// Cloudflare WARP Bypass
 	var warpFlag, warpDisconnectFlag bool
@@ -338,7 +338,17 @@ func main() {
 		return
 	}
 
-	// 10. Standard Login (Default Action) with Process Lock
+	// 10. Standard Login (Default Action) with Process Lock & WARP coordination
+	if !runStandardLogin() {
+		os.Exit(1)
+	}
+}
+
+// standardLoginRetryDelay controls the pause between standard login retries.
+// Overrideable in tests.
+var standardLoginRetryDelay = 2 * time.Second
+
+func runStandardLogin() bool {
 	var procLock *ProcessLock
 	var lockErr error
 	for waitAttempt := 0; waitAttempt < 10; waitAttempt++ {
@@ -353,24 +363,64 @@ func main() {
 	}
 	if lockErr != nil {
 		logf("\033[31m[FAIL]\033[0m   Could not acquire lock: %v", lockErr)
-		os.Exit(1)
+		return false
 	}
 	defer procLock.Release()
+
+	client := makeClient()
+	logf("\033[34m[NET]\033[0m    Checking internet...")
+	state, portalURL := checkInternetState(client)
+	if state == authStateLoggedIn {
+		logf("\033[32m[OK]\033[0m     Internet connected")
+		return true
+	}
+
+	warpWasActive := false
+	var warpLock *ProcessLock
+	if isWarpActive() {
+		var wErr error
+		warpLock, wErr = acquireProcessLock("warp")
+		if wErr != nil {
+			logf("\033[33m[WARN]\033[0m   Another WARP operation is currently active. Please wait and retry.")
+			return false
+		}
+		defer warpLock.Release()
+
+		warpWasActive = disconnectWarpForLogin(false)
+		if warpWasActive {
+			portalURL = ""
+			client = makeClient()
+		}
+	}
 
 	success := false
 	for attempt := 1; attempt <= 5; attempt++ {
 		if attempt > 1 {
 			logf("\033[36m[RETRY]\033[0m  %d/5", attempt)
 		}
-		if login(false, false) {
+		if attempt == 1 && portalURL != "" {
+			if loginWithPortal(client, portalURL, false, false) {
+				success = true
+				break
+			}
+		} else if loginPortal(false, false) {
 			success = true
 			break
 		}
-		time.Sleep(2 * time.Second)
+		if attempt < 5 && standardLoginRetryDelay > 0 {
+			time.Sleep(standardLoginRetryDelay)
+		}
 	}
 	if !success {
 		logf("\033[31m[FAIL]\033[0m   Auth failed")
-		procLock.Release()
-		os.Exit(1)
+		return false
 	}
+
+	if warpWasActive {
+		logf("\033[36m[WARP]\033[0m   Reconnecting Cloudflare WARP via -warp mode...")
+		if !reconnectWarpFunc() {
+			logf("\033[33m[WARN]\033[0m   Fortinet login succeeded, but WARP reconnection failed. Run 'forti -warp' to retry.")
+		}
+	}
+	return true
 }

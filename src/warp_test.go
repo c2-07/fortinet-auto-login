@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCandidateEndpoints(t *testing.T) {
@@ -287,6 +288,178 @@ func TestEnsureWarpWireGuardProtocol(t *testing.T) {
 		}
 		if loadWarpState().ProtocolChangedToWireGuard {
 			t.Errorf("expected ProtocolChangedToWireGuard=false on failure")
+		}
+	})
+}
+
+func TestParseWarpStatus(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		want   warpConnectionState
+	}{
+		{
+			name:   "connected with healthy network",
+			output: "Status update: Connected\nNetwork: healthy\n",
+			want:   warpStateConnected,
+		},
+		{
+			name:   "connecting with happy eyeballs reason",
+			output: "Status update: Connecting\nReason: Performing happy eyeballs\n",
+			want:   warpStateConnecting,
+		},
+		{
+			name:   "unable to connect while trying",
+			output: "Status update: Unable\nReason: Connectivity check failed\n",
+			want:   warpStateConnecting,
+		},
+		{
+			name:   "unable to connect full phrasing",
+			output: "Status update: Unable to connect\nReason: DNS lookup failed\n",
+			want:   warpStateConnecting,
+		},
+		{
+			name:   "disconnected",
+			output: "Status update: Disconnected\nReason: Manual\n",
+			want:   warpStateDisconnected,
+		},
+		{
+			name:   "disconnecting",
+			output: "Status update: Disconnecting\n",
+			want:   warpStateDisconnected,
+		},
+		{
+			name:   "registration missing",
+			output: "Status update: Registration Missing\n",
+			want:   warpStateDisconnected,
+		},
+		{
+			name:   "daemon error",
+			output: "Error: Unable to connect to CloudflareWARP daemon\n",
+			want:   warpStateUnknown,
+		},
+		{
+			name:   "empty output",
+			output: "",
+			want:   warpStateUnknown,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseWarpStatus(tt.output)
+			if got != tt.want {
+				t.Errorf("parseWarpStatus(%q) = %v, want %v", tt.output, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDisconnectWarpForLogin(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("USERPROFILE", tmpDir)
+
+	origRunner := cmdRunner
+	origLookPath := warpLookPath
+	origPoll := warpDisconnectPollInterval
+	origTimeout := warpDisconnectTimeout
+	origSettle := warpDisconnectSettleDelay
+	defer func() {
+		cmdRunner = origRunner
+		warpLookPath = origLookPath
+		warpDisconnectPollInterval = origPoll
+		warpDisconnectTimeout = origTimeout
+		warpDisconnectSettleDelay = origSettle
+	}()
+
+	warpDisconnectPollInterval = 1 * time.Millisecond
+	warpDisconnectTimeout = 50 * time.Millisecond
+	warpDisconnectSettleDelay = 0
+
+	t.Run("missing warp-cli is a no-op", func(t *testing.T) {
+		warpLookPath = func(file string) (string, error) { return "", fmt.Errorf("not found") }
+		var ran []string
+		cmdRunner = func(name string, args ...string) ([]byte, error) {
+			ran = append(ran, name+" "+strings.Join(args, " "))
+			return nil, nil
+		}
+		if disconnectWarpForLogin(true) {
+			t.Errorf("expected false when warp-cli is not installed")
+		}
+		if len(ran) != 0 {
+			t.Errorf("expected zero commands when warp-cli is missing, got %v", ran)
+		}
+	})
+
+	t.Run("disconnected WARP does not invoke disconnect", func(t *testing.T) {
+		warpLookPath = func(file string) (string, error) { return "/usr/local/bin/warp-cli", nil }
+		var ran []string
+		cmdRunner = func(name string, args ...string) ([]byte, error) {
+			cmdStr := name + " " + strings.Join(args, " ")
+			ran = append(ran, cmdStr)
+			return []byte("Status update: Disconnected"), nil
+		}
+		if disconnectWarpForLogin(true) {
+			t.Errorf("expected false when WARP is already disconnected")
+		}
+		for _, c := range ran {
+			if strings.Contains(c, "disconnect") {
+				t.Errorf("did not expect disconnect call, got %v", ran)
+			}
+		}
+	})
+
+	t.Run("connected WARP disconnects without resetting warp_state.json", func(t *testing.T) {
+		saveWarpState(warpState{ConnectivityCheckWasEnabled: true, ProtocolChangedToWireGuard: true})
+		warpLookPath = func(file string) (string, error) { return "/usr/local/bin/warp-cli", nil }
+
+		var ran []string
+		disconnected := false
+		cmdRunner = func(name string, args ...string) ([]byte, error) {
+			cmdStr := name + " " + strings.Join(args, " ")
+			ran = append(ran, cmdStr)
+			if cmdStr == "warp-cli disconnect" {
+				disconnected = true
+				return []byte("Success"), nil
+			}
+			if disconnected {
+				return []byte("Status update: Disconnected"), nil
+			}
+			return []byte("Status update: Connected\nNetwork: healthy"), nil
+		}
+
+		if !disconnectWarpForLogin(true) {
+			t.Errorf("expected true when WARP was connected")
+		}
+		foundDisconnect := false
+		for _, c := range ran {
+			if c == "warp-cli disconnect" {
+				foundDisconnect = true
+			}
+			if strings.Contains(c, "reset") || strings.Contains(c, "connectivity-check enable") {
+				t.Errorf("disconnectWarpForLogin must not reset WARP settings: %v", ran)
+			}
+		}
+		if !foundDisconnect {
+			t.Errorf("expected warp-cli disconnect to be called, got %v", ran)
+		}
+		st := loadWarpState()
+		if !st.ConnectivityCheckWasEnabled || !st.ProtocolChangedToWireGuard {
+			t.Errorf("expected warp_state.json to be preserved across temporary disconnect, got %+v", st)
+		}
+	})
+
+	t.Run("status command error treated as inactive", func(t *testing.T) {
+		warpLookPath = func(file string) (string, error) { return "/usr/local/bin/warp-cli", nil }
+		cmdRunner = func(name string, args ...string) ([]byte, error) {
+			return []byte("Error: Unable to connect to daemon"), fmt.Errorf("exit status 1")
+		}
+		if isWarpActive() {
+			t.Errorf("expected isWarpActive()=false when warp-cli status errors")
+		}
+		if disconnectWarpForLogin(true) {
+			t.Errorf("expected disconnectWarpForLogin()=false when warp-cli status errors")
 		}
 	})
 }

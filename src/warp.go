@@ -28,6 +28,151 @@ var cycleWiFiFunc = CycleWiFi
 // warpRotationBudget caps total time spent sweeping Anycast endpoints in -warp.
 var warpRotationBudget = 60 * time.Second
 
+// warpLookPath locates warp-cli on PATH, overrideable in tests.
+var warpLookPath = exec.LookPath
+
+// reconnectWarpFunc reconnects WARP via -warp mode, overrideable in tests.
+var reconnectWarpFunc = FixAndConnectWarp
+
+// Timing knobs for disconnectWarpForLogin, overrideable in tests.
+var (
+	warpDisconnectPollInterval = 200 * time.Millisecond
+	warpDisconnectTimeout      = 3 * time.Second
+	warpDisconnectSettleDelay  = 400 * time.Millisecond
+)
+
+type warpConnectionState int
+
+const (
+	warpStateUnknown warpConnectionState = iota
+	warpStateDisconnected
+	warpStateConnecting
+	warpStateConnected
+)
+
+func (s warpConnectionState) String() string {
+	switch s {
+	case warpStateDisconnected:
+		return "disconnected"
+	case warpStateConnecting:
+		return "connecting"
+	case warpStateConnected:
+		return "connected"
+	default:
+		return "unknown"
+	}
+}
+
+func (s warpConnectionState) isActive() bool {
+	return s == warpStateConnected || s == warpStateConnecting
+}
+
+// parseWarpStatus interprets `warp-cli status` output into a connection state.
+// It inspects the "Status update:" line first so words in "Reason:" lines
+// or "Disconnected" never false-match "Connected".
+func parseWarpStatus(output string) warpConnectionState {
+	classifyValue := func(val string) warpConnectionState {
+		val = strings.ToLower(strings.TrimSpace(val))
+		switch {
+		case val == "":
+			return warpStateUnknown
+		case strings.HasPrefix(val, "disconnected"),
+			strings.HasPrefix(val, "disconnecting"),
+			strings.HasPrefix(val, "registration missing"):
+			return warpStateDisconnected
+		case strings.HasPrefix(val, "connecting"),
+			strings.HasPrefix(val, "reconnecting"),
+			strings.HasPrefix(val, "unable"):
+			return warpStateConnecting
+		case strings.HasPrefix(val, "connected"):
+			return warpStateConnected
+		default:
+			return warpStateUnknown
+		}
+	}
+
+	for _, line := range strings.Split(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		lower := strings.ToLower(trimmed)
+		if strings.HasPrefix(lower, "status update:") || strings.HasPrefix(lower, "status:") {
+			if idx := strings.Index(trimmed, ":"); idx != -1 {
+				if st := classifyValue(trimmed[idx+1:]); st != warpStateUnknown {
+					return st
+				}
+			}
+		}
+	}
+
+	lowerAll := strings.ToLower(output)
+	if strings.Contains(lowerAll, "error:") {
+		return warpStateUnknown
+	}
+	switch {
+	case strings.Contains(lowerAll, "disconnected"), strings.Contains(lowerAll, "disconnecting"):
+		return warpStateDisconnected
+	case strings.Contains(lowerAll, "connecting"), strings.Contains(lowerAll, "reconnecting"), strings.Contains(lowerAll, "unable to connect"):
+		return warpStateConnecting
+	case strings.Contains(lowerAll, "connected"):
+		return warpStateConnected
+	default:
+		return warpStateUnknown
+	}
+}
+
+func warpCLIExists() bool {
+	_, err := warpLookPath("warp-cli")
+	return err == nil
+}
+
+func getWarpStatus() (warpConnectionState, bool) {
+	if !warpCLIExists() {
+		return warpStateUnknown, false
+	}
+	out, err := cmdRunner("warp-cli", "status")
+	if err != nil {
+		return warpStateUnknown, true
+	}
+	return parseWarpStatus(string(out)), true
+}
+
+func isWarpActive() bool {
+	state, installed := getWarpStatus()
+	return installed && state.isActive()
+}
+
+// disconnectWarpForLogin checks whether warp-cli is installed and currently
+// connected or trying to connect. If so, it disconnects WARP (preserving
+// warp_state.json for later restoration), waits for routing/DNS to settle,
+// invalidates the Fortinet detection cache, and returns true.
+func disconnectWarpForLogin(quiet bool) bool {
+	state, installed := getWarpStatus()
+	if !installed || !state.isActive() {
+		return false
+	}
+
+	logf("\033[33m[WARP]\033[0m   Cloudflare WARP is %s; disconnecting before Fortinet login...", state.String())
+	if out, err := cmdRunner("warp-cli", "disconnect"); err != nil {
+		logf("\033[33m[WARN]\033[0m   warp-cli disconnect returned error: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+
+	deadline := time.Now().Add(warpDisconnectTimeout)
+	for time.Now().Before(deadline) {
+		cur, ok := getWarpStatus()
+		if !ok || cur == warpStateDisconnected {
+			break
+		}
+		if warpDisconnectPollInterval > 0 {
+			time.Sleep(warpDisconnectPollInterval)
+		}
+	}
+	if warpDisconnectSettleDelay > 0 {
+		time.Sleep(warpDisconnectSettleDelay)
+	}
+
+	InvalidateDetectionCache()
+	return true
+}
+
 // warpState records WARP settings modified by forti so -warp-disconnect
 // and -uninstall can restore the user's prior configuration.
 type warpState struct {
@@ -243,14 +388,17 @@ func recoverViaWiFiCycle() bool {
 	time.Sleep(6 * time.Second)
 
 	// Re-authenticate with Fortinet captive portal if on campus
+	InvalidateDetectionCache()
 	det := DetectFortinetNetwork()
 	if det.IsFortinetNetwork && !det.InternetConnected {
 		logf("\033[34m[AUTH]\033[0m   Re-authenticating with Fortinet captive portal...")
-		initCredentials("", "")
-		if !login(false, false) {
+		if username == "" || password == "" {
+			initCredentials("", "")
+		}
+		if !loginPortal(false, false) {
 			logf("\033[33m[WARN]\033[0m   Portal login pending. Retrying in 2s...")
 			time.Sleep(2 * time.Second)
-			_ = login(false, false)
+			_ = loginPortal(false, false)
 		}
 	}
 
@@ -263,7 +411,7 @@ func recoverViaWiFiCycle() bool {
 		for attempt := 0; attempt < 8; attempt++ {
 			time.Sleep(800 * time.Millisecond)
 			chk, _ := cmdRunner("warp-cli", "status")
-			if strings.Contains(string(chk), "Connected") {
+			if parseWarpStatus(string(chk)) == warpStateConnected {
 				if testInternetConnectivity(3 * time.Second) {
 					logf("\033[32m[OK]\033[0m     Success! Reconnected to Cloudflare WARP via %s (Internet verified active)", ep)
 					return true
@@ -410,8 +558,33 @@ func resetWarpSettings() {
 // 4. Verifies real outbound internet connectivity (not just tunnel status)
 // 5. Automatically toggles Wi-Fi to refresh DHCP and clear firewall blackholes if traffic stalls
 func FixAndConnectWarp() bool {
-	// Step 1: Detect if user is connected to Fortinet network
+	// Step 1: Verify warp-cli presence
+	if !warpCLIExists() {
+		logf("\033[31m[FAIL]\033[0m   warp-cli not found in system PATH. Please install Cloudflare WARP.")
+		return false
+	}
+
+	// Step 2: Check existing WARP state first.
+	// If already connected with live internet, keep the healthy tunnel.
+	// If connected (stalled) or trying to connect, disconnect FIRST so any
+	// Fortinet captive portal detection / login is not blocked by WARP.
+	if curState, _ := getWarpStatus(); curState == warpStateConnected {
+		ensureWarpConnectivityCheckDisabled()
+		ensureWarpWireGuardProtocol()
+		logf("  Checking existing WARP connection health...")
+		if testInternetConnectivity(3 * time.Second) {
+			logf("\033[32m[OK]\033[0m     WARP is already connected and internet is fully reachable!")
+			return true
+		}
+		logf("\033[33m[WARN]\033[0m   WARP is connected but internet traffic is stalled. Disconnecting before checking network...")
+		disconnectWarpForLogin(false)
+	} else if curState.isActive() {
+		disconnectWarpForLogin(false)
+	}
+
+	// Step 3: Detect if user is connected to Fortinet network and authenticate if needed
 	logf("\033[36m[DETECT]\033[0m Checking network environment and Fortinet presence...")
+	InvalidateDetectionCache()
 	det := DetectFortinetNetwork()
 	if det.IsFortinetNetwork {
 		info := ""
@@ -425,8 +598,10 @@ func FixAndConnectWarp() bool {
 		// Check if captive portal requires authentication
 		if !det.InternetConnected {
 			logf("\033[33m[AUTH]\033[0m   Captive portal is not authenticated yet. Logging in...")
-			initCredentials("", "")
-			if !login(false, false) {
+			if username == "" || password == "" {
+				initCredentials("", "")
+			}
+			if !loginPortal(false, false) {
 				logf("\033[31m[FAIL]\033[0m   Could not authenticate with Fortinet captive portal. Run 'forti' first.")
 				return false
 			}
@@ -437,28 +612,8 @@ func FixAndConnectWarp() bool {
 		logf("         (WARP auto-rotation is specifically optimized for evading Fortinet firewall restrictions).")
 	}
 
-	// Step 2: Verify warp-cli presence
-	_, err := exec.LookPath("warp-cli")
-	if err != nil {
-		logf("\033[31m[FAIL]\033[0m   warp-cli not found in system PATH. Please install Cloudflare WARP.")
-		return false
-	}
-
 	ensureWarpConnectivityCheckDisabled()
 	ensureWarpWireGuardProtocol()
-
-	// Step 3: Check if already connected and verify live internet
-	statusOut, _ := cmdRunner("warp-cli", "status")
-	if strings.Contains(string(statusOut), "Connected") {
-		logf("  Checking existing WARP connection health...")
-		if testInternetConnectivity(3 * time.Second) {
-			logf("\033[32m[OK]\033[0m     WARP is already connected and internet is fully reachable!")
-			return true
-		}
-		logf("\033[33m[WARN]\033[0m   WARP is connected but internet traffic is stalled. Disconnecting to rotate...")
-		_, _ = cmdRunner("warp-cli", "disconnect")
-		time.Sleep(200 * time.Millisecond)
-	}
 
 	logf("\033[36m[WARP]\033[0m   Initializing intelligent Cloudflare WARP auto-rotation...")
 	endpoints := generateCandidateEndpoints()
@@ -487,7 +642,7 @@ func FixAndConnectWarp() bool {
 			chk, _ := cmdRunner("warp-cli", "status")
 			chkStr := string(chk)
 
-			if strings.Contains(chkStr, "Connected") {
+			if parseWarpStatus(chkStr) == warpStateConnected {
 				statsOut, _ := cmdRunner("warp-cli", "tunnel", "stats")
 				statsStr := string(statsOut)
 				if !strings.Contains(statsStr, "Received: 0B") || attempt >= 5 {
@@ -517,7 +672,7 @@ func FixAndConnectWarp() bool {
 
 	time.Sleep(2 * time.Second)
 	finalChk, _ := cmdRunner("warp-cli", "status")
-	if strings.Contains(string(finalChk), "Connected") {
+	if parseWarpStatus(string(finalChk)) == warpStateConnected {
 		if testInternetConnectivity(3 * time.Second) {
 			logf("\033[32m[OK]\033[0m     Connected after tunnel key rotation (Internet verified active)!")
 			return true

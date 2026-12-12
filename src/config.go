@@ -13,7 +13,7 @@ import (
 const (
 	DefaultPortalHost         = "192.168.55.253:1003"
 	DefaultCheckURL           = "http://cp.cloudflare.com/generate_204"
-	DefaultDaemonIntervalSecs = 45
+	DefaultDaemonIntervalSecs = 10
 	DefaultRequestTimeoutSecs = 4
 	DefaultMaxRetries         = 2
 )
