@@ -128,12 +128,12 @@ func setupWarpTestHooks(t *testing.T) {
 
 func TestDaemonCheckWithWarpStates(t *testing.T) {
 	tests := []struct {
-		name               string
-		warpInstalled      bool
-		initialWarpStatus  string
-		rejectLogin        bool
-		wantDisconnect     bool
-		wantReconnect      bool
+		name                string
+		warpInstalled       bool
+		initialWarpStatus   string
+		rejectLogin         bool
+		wantDisconnect      bool
+		wantReconnect       bool
 		wantDisconnectFirst bool
 	}{
 		{
