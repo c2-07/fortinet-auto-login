@@ -3,9 +3,12 @@
 All notable changes to `fortinet-auto-login` (`forti`) are documented in this file.
 
 ## [Unreleased]
-- Added MIT `LICENSE`, `CHANGELOG.md`, `llms.txt`, FAQ/troubleshooting guide, and Cloudflare WARP CLI `2026.8.2115.0` compatibility notice.
-- Standardized repository Go module path to `github.com/c2-07/fortinet-auto-login` for `pkg.go.dev` indexing.
-- Added static GitHub Pages documentation site with `SoftwareApplication` and `FAQPage` structured data, `sitemap.xml`, and `robots.txt`.
+
+## [v3.5.2] - 2026-12-13
+- **Background Service `warp-cli` Resolution (macOS, Linux, Windows):** Added cross-platform fallback paths for `warp-cli` when `launchd`, `systemd`, or Task Scheduler runs with a minimal `PATH`, plus explicit `PATH` environment configuration in `launchd` and `systemd` service definitions.
+- **Auto-Login Resilience & Logging:** Added retry on transient failure, log rotation, and ANSI-filtered logging in `-auto` mode so background failures are retried and recorded cleanly in `/tmp/autologin.log`.
+- **Log Rotation Test Isolation:** Isolated `TestLogRotationSizeCap` to `t.TempDir()` so `go test` no longer overwrites `/tmp/autologin.log` with `AAAA...` padding.
+- **Docs & Metadata:** Added MIT `LICENSE`, `CHANGELOG.md`, `llms.txt`, FAQ/troubleshooting guide, WARP CLI notice, `pkg.go.dev` module path, and GitHub Pages site.
 
 ## [v3.5.1] - 2026-12-13
 - **WARP Rotation Performance:** Implemented progressive connect timeouts (`3.0s` initial, `+500ms` per switch up to `8.0s`, `500ms` poll interval) for faster Anycast endpoint sweeping.

@@ -265,7 +265,13 @@ func checkDaemonTick(wasFortinet *bool) {
 	checkDaemonState(makeClient(), wasFortinet)
 }
 
+// autoRetryDelay controls the pause between retries in -auto mode when
+// authentication fails (e.g., interface/DHCP still settling after WatchPaths).
+var autoRetryDelay = time.Second
+
 func runAutoMode() {
+	rotateLogIfNeeded()
+
 	// Flush detection cache so we always inspect fresh state upon an OS event trigger
 	InvalidateDetectionCache()
 
@@ -293,7 +299,9 @@ func runAutoMode() {
 		return
 
 	case authStateLoggedOut:
-		authenticateWithWarp(client, portalURL, true)
+		if !authenticateWithWarpRetry(client, portalURL) {
+			logf("\033[33m[WARN]\033[0m   Auto-login attempt failed (captive portal intercepted)")
+		}
 		return
 	}
 
@@ -306,5 +314,17 @@ func runAutoMode() {
 		return
 	}
 
-	authenticateWithWarp(client, "", true)
+	if !authenticateWithWarpRetry(client, "") {
+		logf("\033[33m[WARN]\033[0m   Auto-login attempt failed on Fortinet network")
+	}
+}
+
+func authenticateWithWarpRetry(client *http.Client, portalURL string) bool {
+	if authenticateWithWarp(client, portalURL, true) {
+		return true
+	}
+	if autoRetryDelay > 0 {
+		time.Sleep(autoRetryDelay)
+	}
+	return authenticateWithWarp(client, "", true)
 }

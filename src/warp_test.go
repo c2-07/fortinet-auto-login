@@ -569,3 +569,23 @@ func TestInternetConnectivityParallel(t *testing.T) {
 		}
 	})
 }
+
+func TestWarpFallbackCandidates(t *testing.T) {
+	darwin := warpFallbackCandidates("darwin")
+	if len(darwin) < 2 || darwin[0] != "/usr/local/bin/warp-cli" || darwin[1] != "/opt/homebrew/bin/warp-cli" {
+		t.Errorf("unexpected darwin fallback candidates: %v", darwin)
+	}
+
+	linux := warpFallbackCandidates("linux")
+	if len(linux) < 2 || linux[0] != "/usr/bin/warp-cli" || linux[1] != "/usr/local/bin/warp-cli" {
+		t.Errorf("unexpected linux fallback candidates: %v", linux)
+	}
+
+	t.Setenv("ProgramFiles", `C:\Program Files`)
+	t.Setenv("ProgramFiles(x86)", "")
+	t.Setenv("LOCALAPPDATA", "")
+	windows := warpFallbackCandidates("windows")
+	if len(windows) == 0 || !strings.Contains(windows[0], "warp-cli.exe") {
+		t.Errorf("unexpected windows fallback candidates: %v", windows)
+	}
+}

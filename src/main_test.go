@@ -311,6 +311,9 @@ func TestServiceMode(t *testing.T) {
 		if !strings.Contains(string(content), "com.apple.airport.preferences.plist") {
 			t.Errorf("plist should watch com.apple.airport.preferences.plist for Wi-Fi state changes")
 		}
+		if !strings.Contains(string(content), "EnvironmentVariables") || !strings.Contains(string(content), "/usr/local/bin") {
+			t.Errorf("plist should set EnvironmentVariables PATH including /usr/local/bin: %s", string(content))
+		}
 
 		// Test Uninstallation
 		cmdUninstall := exec.Command(binPath, "-service-uninstall")

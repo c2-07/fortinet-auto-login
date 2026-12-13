@@ -452,6 +452,7 @@ func main() {
 
 	// 6. Internal Background Trigger
 	if autoFlag {
+		logOut = &ansiFilterWriter{w: os.Stdout}
 		runAutoMode()
 		return
 	}

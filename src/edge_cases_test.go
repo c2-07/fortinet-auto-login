@@ -504,12 +504,10 @@ func TestAnsiFilterWriter(t *testing.T) {
 // TestLogRotationSizeCap verifies that log file is truncated when exceeding maxLogSize.
 func TestLogRotationSizeCap(t *testing.T) {
 	tmpDir := t.TempDir()
-	origHome := os.Getenv("HOME")
-	os.Setenv("HOME", tmpDir)
-	defer os.Setenv("HOME", origHome)
-
-	logPath := getLogFilePath()
-	_ = os.MkdirAll(filepath.Dir(logPath), 0700)
+	logPath := filepath.Join(tmpDir, "autologin.log")
+	origGetLogFilePath := getLogFilePath
+	getLogFilePath = func() string { return logPath }
+	defer func() { getLogFilePath = origGetLogFilePath }()
 
 	// Create a dummy log file exceeding 2MB
 	bigData := make([]byte, maxLogSize+1024)

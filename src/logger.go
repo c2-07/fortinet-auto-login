@@ -30,8 +30,9 @@ func (a *ansiFilterWriter) Write(p []byte) (n int, err error) {
 
 const maxLogSize = 2 * 1024 * 1024 // 2 MB size cap before rotation
 
-// logFilePath returns the standard log file location based on platform.
-func getLogFilePath() string {
+// getLogFilePath returns the standard log file location based on platform.
+// Overrideable in tests so test runs never touch the live /tmp/autologin.log.
+var getLogFilePath = func() string {
 	if runtime.GOOS == "windows" {
 		return filepath.Join(os.TempDir(), "autologin.log")
 	}

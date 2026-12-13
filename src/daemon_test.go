@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -491,4 +493,69 @@ func TestRunStandardLoginWithWarp(t *testing.T) {
 			t.Errorf("expected no WARP reconnect when WARP was originally disconnected")
 		}
 	})
+}
+
+func TestAuthenticateWithWarpRetry(t *testing.T) {
+	origDelay := autoRetryDelay
+	autoRetryDelay = 10 * time.Millisecond
+	defer func() { autoRetryDelay = origDelay }()
+
+	origHome := os.Getenv("HOME")
+	tmpHome := t.TempDir()
+	os.Setenv("HOME", tmpHome)
+	defer os.Setenv("HOME", origHome)
+	_ = os.MkdirAll(filepath.Join(tmpHome, ".fortinet-autologin"), 0700)
+
+	origUser, origPass, origHost := username, password, runtimeHostOverride
+	username = "testuser"
+	password = "testpass"
+	defer func() {
+		username = origUser
+		password = origPass
+		runtimeHostOverride = origHost
+	}()
+
+	origLookPath := warpLookPath
+	warpLookPath = func(file string) (string, error) { return "", fmt.Errorf("not installed") }
+	defer func() { warpLookPath = origLookPath }()
+
+	var portalHits int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fgtauth":
+			if r.Method == http.MethodGet {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			hit := atomic.AddInt32(&portalHits, 1)
+			if hit == 1 {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("temporary failure: failed"))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("keepalive?deadbeef01234567"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	runtimeHostOverride = strings.TrimPrefix(srv.URL, "https://")
+	_ = saveConfig(appConfig{
+		PortalHost:         runtimeHostOverride,
+		CheckURLs:          []string{srv.URL + "/fgtauth"},
+		DaemonIntervalSecs: 10,
+		RequestTimeoutSecs: 2,
+		MaxRetries:         0,
+	})
+
+	client := srv.Client()
+	// First attempt fails (503 on POST), retry via loginPortal -> probeDirectGateway -> /fgtauth succeeds
+	if !authenticateWithWarpRetry(client, srv.URL+"/fgtauth?magic123") {
+		t.Fatalf("expected authenticateWithWarpRetry to succeed on retry")
+	}
+	if got := atomic.LoadInt32(&portalHits); got != 2 {
+		t.Errorf("expected 2 portal POST attempts, got %d", got)
+	}
 }

@@ -363,6 +363,11 @@ func installDarwin(exe string) {
     </array>
     <key>RunAtLoad</key>
     <true/>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
     <key>StandardOutPath</key>
     <string>/tmp/autologin.log</string>
     <key>StandardErrorPath</key>
@@ -421,6 +426,7 @@ Description=Fortinet Auto Login Daemon
 After=network-online.target
 
 [Service]
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
 ExecStart=%s -daemon
 Restart=always
 RestartSec=5

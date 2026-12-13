@@ -17,6 +17,11 @@ import (
 
 // cmdRunner executes commands for WARP operations, mockable in tests.
 var cmdRunner = func(name string, args ...string) ([]byte, error) {
+	if name == "warp-cli" {
+		if resolved, err := warpLookPath(name); err == nil {
+			name = resolved
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
@@ -28,8 +33,46 @@ var cycleWiFiFunc = CycleWiFi
 // warpRotationBudget caps total time spent sweeping Anycast endpoints in -warp.
 var warpRotationBudget = 60 * time.Second
 
-// warpLookPath locates warp-cli on PATH, overrideable in tests.
-var warpLookPath = exec.LookPath
+// warpFallbackCandidates returns OS-specific standard installation paths for
+// warp-cli when background service managers (launchd, systemd, Task Scheduler)
+// run with a minimal PATH.
+func warpFallbackCandidates(goos string) []string {
+	switch goos {
+	case "darwin":
+		return []string{"/usr/local/bin/warp-cli", "/opt/homebrew/bin/warp-cli"}
+	case "linux":
+		return []string{"/usr/bin/warp-cli", "/usr/local/bin/warp-cli", "/bin/warp-cli"}
+	case "windows":
+		var candidates []string
+		for _, envKey := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
+			if base := strings.TrimSpace(os.Getenv(envKey)); base != "" {
+				candidates = append(candidates, filepath.Join(base, "Cloudflare", "Cloudflare WARP", "warp-cli.exe"))
+			}
+		}
+		if len(candidates) == 0 {
+			candidates = append(candidates, `C:\Program Files\Cloudflare\Cloudflare WARP\warp-cli.exe`)
+		}
+		return candidates
+	default:
+		return nil
+	}
+}
+
+// warpLookPath locates warp-cli on PATH (with OS-specific fallbacks for
+// launchd, systemd, and Task Scheduler), overrideable in tests.
+var warpLookPath = func(file string) (string, error) {
+	if path, err := exec.LookPath(file); err == nil {
+		return path, nil
+	}
+	if file == "warp-cli" {
+		for _, candidate := range warpFallbackCandidates(runtime.GOOS) {
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				return candidate, nil
+			}
+		}
+	}
+	return "", exec.ErrNotFound
+}
 
 // reconnectWarpFunc reconnects WARP via -warp mode, overrideable in tests.
 var reconnectWarpFunc = FixAndConnectWarp
