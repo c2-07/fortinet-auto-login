@@ -1,4 +1,4 @@
-module fortinet/autologin
+module github.com/c2-07/fortinet-auto-login
 
 go 1.26.5
 

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://c2-07.github.io/fortinet-auto-login/sitemap.xml

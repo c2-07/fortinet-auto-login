@@ -1,0 +1,39 @@
+# fortinet-auto-login (`forti`)
+
+> Cross-platform Go CLI and background daemon for automatic Fortinet (FortiGate) captive portal login, proactive `/keepalive` session renewal, and Cloudflare WARP WireGuard connectivity on macOS, Linux, and Windows.
+
+## Quick Facts
+- **Repository:** https://github.com/c2-07/fortinet-auto-login
+- **Documentation Site:** https://c2-07.github.io/fortinet-auto-login/
+- **License:** MIT
+- **Language / Runtime:** Single compiled Go binary (zero runtime dependencies)
+- **Supported Platforms:** macOS (`arm64`, `amd64`), Linux (`amd64`, `arm64`), Windows (`amd64`, `arm64`)
+- **Cloudflare WARP Compatibility:** `forti warp` mode currently works only with **Cloudflare WARP CLI `2026.8.2115.0`** (build `2026-10-19`). Standard Fortinet captive portal login and background daemon features do not require WARP.
+
+## Problems Solved
+- Automatically authenticates Fortinet / FortiGate captive portals (`/fgtauth` with `magic` token extraction) without a browser, including direct gateway port `1000` probing when DNS is blocked.
+- Prevents campus/office Wi-Fi session timeouts via native OS background services (`launchd` on macOS, `systemd --user` on Linux, Task Scheduler UTF-16LE XML on Windows) using zero-packet `2s` local network/wake watchers, lightweight `10s` HTTP `204` checks, and proactive `/keepalive?<magic>` refreshes.
+- Restricts auto-login to specific Wi-Fi networks via an SSID allow-list (`forti -ssid "Campus-WiFi,Hostel-5G"`).
+- Resolves Cloudflare WARP hanging on `Connecting` (FortiGate MASQUE SNI drops on `consumer-masque.cloudflareclient.com`) or reporting `Connected` with `Received: 0B` (UDP port `2408` blackhole) by switching `warp-cli` (`2026.8.2115.0`) to WireGuard, disabling blocked internal connectivity checks, sweeping 24 official Cloudflare WireGuard endpoints (`162.159.192.1-3` and `162.159.193.1-3` across UDP ports `500`, `4500`, `1701`, `2408`) with progressive `3.0s–8.0s` timeouts, and verifying live outbound HTTP traffic via parallel 3-probe checks.
+- Automatically disconnects an active/stuck WARP tunnel before Fortinet portal re-authentication and reconnects afterward if WARP was originally active.
+
+## Quick Install & Essential Commands
+- macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.sh | bash`
+- Windows (PowerShell): `irm https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.ps1 | iex`
+- First login: `forti`
+- Install background service: `forti service install`
+- Check status: `forti status`
+- Connect WARP (`warp-cli 2026.8.2115.0` only): `forti warp`
+- Disconnect WARP & restore settings: `forti warp disconnect`
+- Configure custom campus gateway: `forti config set-host <ip:port>`
+- Upgrade / uninstall: `forti upgrade` / `forti uninstall`
+
+## Core Documentation
+- [README](https://github.com/c2-07/fortinet-auto-login/blob/main/README.md): Full user guide, command reference, FAQ, and developer overview.
+- [Fortinet Protocol Reverse Engineering](https://github.com/c2-07/fortinet-auto-login/blob/main/docs/FORTINET_PROTOCOL.md): `/fgtauth` handshake, `magic` tokens, direct port `1000` fallback, and `/keepalive` renewal.
+- [Cloudflare WARP Auto-Rotation](https://github.com/c2-07/fortinet-auto-login/blob/main/docs/WARP_AUTO_ROTATION.md): MASQUE SNI DPI analysis, UDP `Received: 0B` blackhole detection, 24 official WireGuard Anycast endpoints, progressive timeouts, and parallel verification.
+- [Cross-Platform Daemon](https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CROSS_PLATFORM_DAEMON.md): macOS `launchd`, Linux `systemd`, and Windows Task Scheduler integration.
+- [Campus Customization](https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CAMPUS_CUSTOMIZATION.md): Custom gateway host, environment variables, and multi-endpoint connectivity probes.
+- [System Architecture](https://github.com/c2-07/fortinet-auto-login/blob/main/docs/ARCHITECTURE.md): Module breakdown, workflows, and cross-platform advisory locking.
+- [Technical Specification](https://github.com/c2-07/fortinet-auto-login/blob/main/docs/TECHNICAL_SPEC.md): Platform matrix, CLI contract, and file permissions.
+- [Changelog](https://github.com/c2-07/fortinet-auto-login/blob/main/CHANGELOG.md): Release history.

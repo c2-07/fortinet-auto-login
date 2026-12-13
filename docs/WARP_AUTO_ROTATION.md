@@ -1,6 +1,9 @@
-# Cloudflare WARP Auto-Rotation & Evasion Engine
+# Cloudflare WARP WireGuard Auto-Rotation Engine
 
-This document details the reverse engineering, architecture, and implementation of the **Cloudflare WARP Auto-Rotation Engine** (`src/warp.go`, invoked via `forti -warp`), designed to establish a working Cloudflare WARP tunnel on enterprise and campus networks protected by Fortinet FortiGate firewalls.
+This document details the diagnostics, architecture, and implementation of the **Cloudflare WARP Auto-Rotation Engine** (`src/warp.go`, invoked via `forti warp` / `forti -warp`), designed to establish reliable Cloudflare WARP WireGuard connectivity on enterprise and campus networks using Fortinet FortiGate firewalls.
+
+> [!IMPORTANT]
+> **Version Compatibility:** `forti warp` mode currently works **only with Cloudflare WARP CLI `2026.8.2115.0`** (build `2026-10-19`). It relies on version-specific `warp-cli` subcommands and output formats (`tunnel protocol set WireGuard`, `tunnel endpoint set`, `debug connectivity-check disable`, `tunnel stats`, and `tunnel rotate-keys`). Check your version with `warp-cli --version`.
 
 ---
 
@@ -68,37 +71,30 @@ Before rotating endpoints, `FixAndConnectWarp()` prepares the WARP daemon:
 2. **Disable Blocked Connectivity Check**: Inspects `warp-cli settings list`; if internal connectivity checks are enabled, executes `warp-cli debug connectivity-check disable` and records `connectivity_check_was_enabled: true` in `~/.fortinet-autologin/warp_state.json` so `-warp-disconnect` / `-uninstall` can restore it later.
 3. **Force WireGuard Protocol**: Executes `warp-cli tunnel protocol set WireGuard` to override the `MASQUE` default on modern `warp-cli` releases.
 
-### 2.2 The 72-Endpoint Candidate Matrix
+### 2.2 The 24-Endpoint Official Candidate Matrix
 
-`src/warp.go` generates **72 WireGuard candidates** from **12 Cloudflare Anycast IPs** across 7 `/24` subnets paired with **6 UDP evasion ports**:
+`src/warp.go` generates **24 official Cloudflare WireGuard candidates** from **6 documented Anycast IPs** across 2 `/24` ingress pools paired with **4 documented UDP ports**:
 
-#### Anycast IP Pools (12 IPs across 7 Subnets)
-- `162.159.192.0/24`: `162.159.192.1`, `162.159.192.2`, `162.159.192.3`
-- `162.159.193.0/24`: `162.159.193.1`, `162.159.193.2`
-- `162.159.195.0/24`: `162.159.195.1`
-- `188.114.96.0/24`: `188.114.96.1`, `188.114.96.2`
-- `188.114.97.0/24`: `188.114.97.1`, `188.114.97.2`
-- `188.114.98.0/24`: `188.114.98.1`
-- `188.114.99.0/24`: `188.114.99.1`
+#### Official Anycast IP Pools (6 IPs across 2 Subnets)
+- `162.159.192.0/24` (Consumer WARP): `162.159.192.1`, `162.159.192.2`, `162.159.192.3`
+- `162.159.193.0/24` (Cloudflare One / Zero Trust WARP): `162.159.193.1`, `162.159.193.2`, `162.159.193.3`
 
-#### WireGuard Evasion Ports (6 UDP Ports)
+#### Official WireGuard UDP Ports (4 Ports)
 | Port | Protocol Association | Firewall Behavior |
 | :---: | :--- | :--- |
-| **500** | IPsec IKE | Widely permitted across enterprise firewalls for legacy VPNs (verified working with `188.114.96.1:500`). |
-| **4500** | IPsec NAT-Traversal | Commonly whitelisted alongside UDP `500`. |
-| **1701** | L2TP | Often left unrestricted for legacy VPN compatibility. |
-| **854** | Alternate WireGuard | Non-standard Cloudflare WARP ingress port that avoids port-`2408` signatures. |
-| **880** | Alternate WireGuard | Non-standard Cloudflare WARP ingress port. |
-| **890** | Alternate WireGuard | Non-standard Cloudflare WARP ingress port. |
+| **500** | IPsec IKE | Widely permitted across enterprise firewalls for standard VPNs. |
+| **4500** | IPsec NAT-Traversal | Commonly allowed alongside UDP `500`. |
+| **1701** | L2TP | Often permitted for legacy VPN compatibility. |
+| **2408** | Default WireGuard | Standard Cloudflare WARP WireGuard port (included as fallback). |
 
 #### Priority Ordering
-Six high-probability endpoints are always tested **first** before shuffling the remaining 66 combinations:
+Six high-probability endpoints are always tested **first** before shuffling the remaining 18 combinations:
 1. `162.159.192.1:500`
 2. `162.159.192.1:4500`
 3. `162.159.193.1:500`
 4. `162.159.193.1:4500`
-5. `188.114.96.1:500`
-6. `188.114.97.1:4500`
+5. `162.159.192.1:1701`
+6. `162.159.193.1:1701`
 
 ---
 
@@ -106,10 +102,10 @@ Six high-probability endpoints are always tested **first** before shuffling the 
 
 ```mermaid
 flowchart TD
-    Start([forti -warp]) --> PreFlight["Disable connectivity-check &<br/>warp-cli tunnel protocol set WireGuard"]
+    Start([forti warp]) --> PreFlight["Disable connectivity-check &<br/>warp-cli tunnel protocol set WireGuard"]
     PreFlight --> Existing{"Already Connected &<br/>live HTTP OK?"}
     Existing -- Yes --> Done([Keep Active Tunnel])
-    Existing -- No --> Generate["Build 72 Candidates<br/>(6 Priority + 66 Shuffled)"]
+    Existing -- No --> Generate["Build 24 Candidates<br/>(6 Priority + 18 Shuffled)"]
     Generate --> Budget{"Within 60s<br/>rotation budget?"}
 
     Budget -- Yes --> SetEP["warp-cli tunnel endpoint set IP:Port<br/>warp-cli connect"]
@@ -167,7 +163,7 @@ forti -warp
 [OK]     Fortinet network detected (Gateway: 192.168.55.253)
 [OK]     WARP internal connectivity check is already disabled.
 [WARP]   Initializing intelligent Cloudflare WARP auto-rotation...
-  Generated 72 candidate endpoint combinations across 12 Anycast IP pools (budget: 1m0s)
+  Generated 24 candidate endpoint combinations across 6 Anycast IP pools (budget: 1m0s)
 [WARP]   Testing endpoint [1/72]: 162.159.192.1:500...
   Verifying internet reachability through 162.159.192.1:500...
 [WARN]   Endpoint 162.159.192.1:500 connected to tunnel but internet is unreachable (UDP blackholed).

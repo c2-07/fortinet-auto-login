@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>forti (fortinet-auto-login) — Fortinet Captive Portal Auto-Login &amp; Cloudflare WARP CLI</title>
+  <meta name="description" content="Cross-platform Go CLI and background daemon for automatic Fortinet (FortiGate) captive portal login, proactive /keepalive session renewal, and Cloudflare WARP WireGuard connectivity on macOS, Linux, and Windows.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://c2-07.github.io/fortinet-auto-login/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="forti (fortinet-auto-login) — Automatic Fortinet Captive Portal Login">
+  <meta property="og:description" content="Single-binary Go CLI &amp; OS background service that automates FortiGate Wi-Fi login (/fgtauth), keeps sessions alive (/keepalive), and resolves Cloudflare WARP WireGuard connectivity on FortiGate networks.">
+  <meta property="og:url" content="https://c2-07.github.io/fortinet-auto-login/">
+  <meta property="og:image" content="https://github.com/user-attachments/assets/87e70954-728b-4462-aa9d-c99ab4e67793">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="forti — Automatic Fortinet (FortiGate) Captive Portal Login CLI">
+  <meta name="twitter:description" content="Auto-login to Fortinet Wi-Fi portals on macOS, Linux, and Windows with background keepalive and Cloudflare WARP WireGuard endpoint rotation.">
+  <meta name="twitter:image" content="https://github.com/user-attachments/assets/87e70954-728b-4462-aa9d-c99ab4e67793">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "forti (fortinet-auto-login)",
+    "alternateName": ["fortinet-auto-login", "forti CLI"],
+    "description": "Cross-platform Go CLI and native OS background daemon for automatic Fortinet (FortiGate) captive portal login (/fgtauth), proactive /keepalive session renewal, SSID allow-listing, and Cloudflare WARP WireGuard endpoint rotation on macOS, Linux, and Windows.",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS, Linux, Windows",
+    "softwareVersion": "3.5.1",
+    "url": "https://c2-07.github.io/fortinet-auto-login/",
+    "downloadUrl": "https://github.com/c2-07/fortinet-auto-login/releases/latest",
+    "codeRepository": "https://github.com/c2-07/fortinet-auto-login",
+    "license": "https://opensource.org/licenses/MIT",
+    "programmingLanguage": "Go",
+    "author": {
+      "@type": "Person",
+      "name": "c2-07",
+      "url": "https://github.com/c2-07"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How do I automatically log in to a Fortinet or FortiGate captive portal on macOS, Linux, or Windows?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Install forti using the one-line installer for your OS, run 'forti' once to save your Fortinet portal credentials locally with 0600 user-only permissions, and run 'forti service install'. It registers a native background service (launchd on macOS, systemd user service on Linux, or Task Scheduler on Windows) that automatically detects captive portal redirects and logs you in without opening a browser."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why does Cloudflare WARP hang on Connecting or show Connected with Received: 0B on FortiGate Wi-Fi?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Modern Cloudflare WARP clients default to MASQUE with plaintext TLS SNI consumer-masque.cloudflareclient.com, which FortiGate SSL/Application Control often drops, while default WireGuard UDP port 2408 can be silently blackholed (Connected with Received: 0B). Running 'forti warp' switches warp-cli to WireGuard, disables WARP's blocked internal connectivity check, sweeps 24 official Cloudflare WireGuard Anycast endpoints across UDP ports 500, 4500, 1701, and 2408 with progressive 3s to 8s timeouts, and verifies live HTTP reachability in parallel."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which version of Cloudflare WARP does forti warp support?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "forti warp mode currently works only with Cloudflare WARP CLI 2026.8.2115.0 (build 2026-10-19), because it automates version-specific warp-cli subcommands and output formats. Standard Fortinet captive portal auto-login, session keepalive, and background daemon features do not require Cloudflare WARP."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does forti work on any university or office Fortinet gateway?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. forti follows FortiGate /fgtauth captive portal redirects automatically and falls back to probing the gateway directly on port 1000 when DNS is blocked. To point forti to a custom gateway IP or port permanently, run 'forti config set-host <ip:port>'."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How does forti keep a Fortinet Wi-Fi session alive without draining battery?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The background daemon checks local network interface snapshots and sleep/wake clock jumps every 2 seconds with zero network packets, runs a lightweight reused HTTP 204 probe (0-byte body) every 10 seconds, and sends proactive /keepalive?<magic> requests before the FortiGate session countdown expires."
+        }
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a2f;
+      --border: #24304d;
+      --text: #e6ecf8;
+      --muted: #9fb0cf;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --warn-bg: rgba(245, 158, 11, 0.12);
+      --warn-border: #f59e0b;
+      --code-bg: #080d1a;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #0284c7;
+        --accent-soft: rgba(2, 132, 199, 0.1);
+        --warn-bg: rgba(245, 158, 11, 0.1);
+        --warn-border: #d97706;
+        --code-bg: #0f172a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 960px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    header { margin-bottom: 2.5rem; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    .badge {
+      font-size: 0.8rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    h1 { font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.2; margin: 0 0 0.75rem; }
+    .lead { font-size: 1.125rem; color: var(--muted); max-width: 72ch; margin: 0 0 1.5rem; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    .btn {
+      display: inline-block;
+      padding: 0.65rem 1.15rem;
+      border-radius: 8px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+    }
+    .btn:hover { text-decoration: none; opacity: 0.92; }
+    section { margin-top: 2.75rem; }
+    h2 { font-size: 1.5rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem; margin-bottom: 1rem; }
+    h3 { font-size: 1.1rem; margin: 1.25rem 0 0.4rem; }
+    pre {
+      background: var(--code-bg);
+      color: #e2e8f0;
+      padding: 1rem 1.15rem;
+      border-radius: 10px;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.9em; }
+    p code, li code, td code {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 0.1rem 0.35rem;
+      border-radius: 5px;
+    }
+    .notice {
+      background: var(--warn-bg);
+      border-left: 4px solid var(--warn-border);
+      padding: 0.9rem 1.1rem;
+      border-radius: 8px;
+      margin: 1.25rem 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.1rem 1.2rem;
+    }
+    .card h3 { margin-top: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.75rem 0.9rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { font-size: 0.9rem; color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    .faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.2rem;
+      margin-bottom: 0.85rem;
+    }
+    .faq-item h3 { margin-top: 0; }
+    .faq-item p { margin-bottom: 0; color: var(--muted); }
+    footer {
+      margin-top: 3.5rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div class="badge-row">
+        <span class="badge">Go Single Binary</span>
+        <span class="badge">macOS · Linux · Windows</span>
+        <span class="badge">MIT License</span>
+        <span class="badge">v3.5.1</span>
+      </div>
+      <h1>forti (fortinet-auto-login)</h1>
+      <p class="lead">
+        Automatic <strong>Fortinet (FortiGate) captive portal login</strong> CLI and native OS background daemon for macOS, Linux, and Windows — with proactive <code>/keepalive</code> session renewal, Wi-Fi SSID filtering, and <strong>Cloudflare WARP</strong> WireGuard endpoint rotation.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/c2-07/fortinet-auto-login">View on GitHub</a>
+        <a class="btn" href="https://github.com/c2-07/fortinet-auto-login/releases/latest">Latest Release</a>
+        <a class="btn" href="https://github.com/c2-07/fortinet-auto-login/tree/main/docs">Technical Docs</a>
+        <a class="btn" href="./llms.txt">llms.txt</a>
+      </div>
+    </header>
+
+    <section id="install">
+      <h2>Quick Installation</h2>
+      <h3>macOS &amp; Linux</h3>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.sh | bash</code></pre>
+      <h3>Windows (PowerShell)</h3>
+      <pre><code>irm https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.ps1 | iex</code></pre>
+      <h3>First Login &amp; Background Service</h3>
+      <pre><code>forti                  # Authenticate once and store credentials locally (0600)
+forti service install  # Auto-login on Wi-Fi change, wake, and session timeout</code></pre>
+    </section>
+
+    <section id="problems-solved">
+      <h2>Problems Solved</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Common Problem / Error Signature</th>
+            <th>How <code>forti</code> Handles It</th>
+            <th>Command</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>FortiGate captive portal keeps timing out or logging you out after laptop sleep</td>
+            <td>Native <code>launchd</code> / <code>systemd</code> / Task Scheduler daemon monitors local interfaces every <code>2s</code> (zero packets), runs lightweight <code>10s</code> HTTP <code>204</code> probes, and refreshes <code>/keepalive?&lt;magic&gt;</code> proactively.</td>
+            <td><code>forti service install</code></td>
+          </tr>
+          <tr>
+            <td>Fortinet login page will not open or DNS fails before authentication</td>
+            <td>Probes the FortiGate gateway directly on port <code>1000</code> and submits credentials to <code>/fgtauth</code> with extracted <code>magic</code> tokens without a browser.</td>
+            <td><code>forti</code></td>
+          </tr>
+          <tr>
+            <td>Cloudflare WARP stuck on <code>Connecting</code> or <code>Connected</code> with <code>Received: 0B</code> on FortiGate Wi-Fi</td>
+            <td>Switches <code>warp-cli</code> from MASQUE to WireGuard, disables blocked internal connectivity checks, rotates 24 official Cloudflare endpoints (UDP <code>500</code>, <code>4500</code>, <code>1701</code>, <code>2408</code>) with progressive <code>3s–8s</code> timeouts, and verifies live HTTP traffic in parallel.</td>
+            <td><code>forti warp</code></td>
+          </tr>
+          <tr>
+            <td>Active or stuck WARP tunnel blocks Fortinet portal re-authentication</td>
+            <td>Automatically disconnects <code>warp-cli</code> before portal login and reconnects via <code>forti warp</code> once authenticated.</td>
+            <td>Automatic</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="notice">
+        <strong>Cloudflare WARP Version Compatibility:</strong> <code>forti warp</code> mode currently works <strong>only with Cloudflare WARP CLI <code>2026.8.2115.0</code></strong> (build <code>2026-10-19</code>). Check your version with <code>warp-cli --version</code>. Standard Fortinet captive portal login and background keepalive work independently without WARP.
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Key Capabilities</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Native OS Background Services</h3>
+          <p>Installs as a macOS <code>launchd</code> LaunchAgent, Linux user <code>systemd</code> unit, or UTF-16LE Windows Task Scheduler task with zero popup windows and no battery kill limit.</p>
+        </div>
+        <div class="card">
+          <h3>SSID Allow-Listing &amp; Multi-Campus</h3>
+          <p>Limit auto-login to specific Wi-Fi names via <code>forti -ssid "Campus-WiFi"</code> and configure any custom FortiGate gateway via <code>forti config set-host &lt;ip:port&gt;</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Parallel Connectivity Verification</h3>
+          <p>Verifies outbound traffic across 3 concurrent probes (<code>1.1.1.1/cdn-cgi/trace</code>, Firefox portal check, Cloudflare <code>204</code>) with a shared <code>3s</code> timeout to catch UDP blackholes fast.</p>
+        </div>
+        <div class="card">
+          <h3>Clean Upgrade &amp; Uninstall</h3>
+          <p>Self-update in place via <code>forti upgrade</code>, inspect logs with <code>forti logs -f</code>, or remove every file, service, and PATH entry with <code>forti uninstall</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Frequently Asked Questions</h2>
+
+      <article class="faq-item">
+        <h3>How do I automatically log in to a Fortinet or FortiGate captive portal on macOS, Linux, or Windows?</h3>
+        <p>Install forti using the one-line installer for your OS, run <code>forti</code> once to save your Fortinet portal credentials locally with 0600 user-only permissions, and run <code>forti service install</code>. It registers a native background service (launchd on macOS, systemd user service on Linux, or Task Scheduler on Windows) that automatically detects captive portal redirects and logs you in without opening a browser.</p>
+      </article>
+
+      <article class="faq-item">
+        <h3>Why does Cloudflare WARP hang on Connecting or show Connected with Received: 0B on FortiGate Wi-Fi?</h3>
+        <p>Modern Cloudflare WARP clients default to MASQUE with plaintext TLS SNI <code>consumer-masque.cloudflareclient.com</code>, which FortiGate SSL/Application Control often drops, while default WireGuard UDP port 2408 can be silently blackholed (Connected with <code>Received: 0B</code>). Running <code>forti warp</code> switches warp-cli to WireGuard, disables WARP's blocked internal connectivity check, sweeps 24 official Cloudflare WireGuard Anycast endpoints across UDP ports 500, 4500, 1701, and 2408 with progressive 3s to 8s timeouts, and verifies live HTTP reachability in parallel.</p>
+      </article>
+
+      <article class="faq-item">
+        <h3>Which version of Cloudflare WARP does forti warp support?</h3>
+        <p><code>forti warp</code> mode currently works only with Cloudflare WARP CLI <code>2026.8.2115.0</code> (build <code>2026-10-19</code>), because it automates version-specific warp-cli subcommands and output formats. Standard Fortinet captive portal auto-login, session keepalive, and background daemon features do not require Cloudflare WARP.</p>
+      </article>
+
+      <article class="faq-item">
+        <h3>Does forti work on any university or office Fortinet gateway?</h3>
+        <p>Yes. <code>forti</code> follows FortiGate <code>/fgtauth</code> captive portal redirects automatically and falls back to probing the gateway directly on port 1000 when DNS is blocked. To point forti to a custom gateway IP or port permanently, run <code>forti config set-host &lt;ip:port&gt;</code>.</p>
+      </article>
+
+      <article class="faq-item">
+        <h3>How does forti keep a Fortinet Wi-Fi session alive without draining battery?</h3>
+        <p>The background daemon checks local network interface snapshots and sleep/wake clock jumps every 2 seconds with zero network packets, runs a lightweight reused HTTP 204 probe (0-byte body) every 10 seconds, and sends proactive <code>/keepalive?&lt;magic&gt;</code> requests before the FortiGate session countdown expires.</p>
+      </article>
+    </section>
+
+    <section id="docs">
+      <h2>Deep-Dive Documentation</h2>
+      <ul>
+        <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/FORTINET_PROTOCOL.md">Fortinet Protocol Reverse Engineering</a> — <code>/fgtauth</code> handshake, magic tokens, port <code>1000</code> fallback, and <code>/keepalive</code>.</li>
+        <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/WARP_AUTO_ROTATION.md">Cloudflare WARP Auto-Rotation Engine</a> — MASQUE SNI DPI analysis, <code>Received: 0B</code> detection, and progressive endpoint rotation.</li>
+        <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CROSS_PLATFORM_DAEMON.md">Cross-Platform Daemon Architecture</a> — macOS <code>launchd</code>, Linux <code>systemd</code>, and Windows Task Scheduler.</li>
+        <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CAMPUS_CUSTOMIZATION.md">Campus Customization Guide</a> — custom gateway hosts, environment overrides, and probe failover.</li>
+        <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/ARCHITECTURE.md">System Architecture</a> &amp; <a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/TECHNICAL_SPEC.md">Technical Specification</a>.</li>
+      </ul>
+    </section>
+
+    <footer>
+      <span>&copy; 2026 c2-07 · MIT License</span>
+      <span>
+        <a href="https://github.com/c2-07/fortinet-auto-login">GitHub</a> ·
+        <a href="https://github.com/c2-07/fortinet-auto-login/blob/main/CHANGELOG.md">Changelog</a> ·
+        <a href="./llms.txt">llms.txt</a> ·
+        <a href="./sitemap.xml">sitemap.xml</a>
+      </span>
+    </footer>
+  </main>
+</body>
+</html>

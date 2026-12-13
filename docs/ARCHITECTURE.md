@@ -49,7 +49,7 @@ graph TD
 | `src/logger.go` | Timestamped logging, `ansiFilterWriter` ANSI stripping for background logs, and in-place 2 MB → 256 KB log trimming. |
 | `src/daemon.go` | Adaptive polling daemon (`45s` base with exponential backoff up to `5m`), 2 s zero-packet local interface/wake watcher, and `-auto` fast-path handler. |
 | `src/platform.go`, `src/elevate_*.go` | OS service management (`launchd` on macOS, `systemd` on Linux, Task Scheduler UTF-16LE XML + UAC elevation on Windows), SSID lookup, log viewer, `-uninstall`. |
-| `src/warp.go` | Cloudflare WARP WireGuard enforcement, 72-endpoint Anycast matrix rotation, 3-probe HTTP verification, Wi-Fi cycle recovery, and `warp_state.json` restoration. |
+| `src/warp.go` | Cloudflare WARP WireGuard enforcement (`warp-cli 2026.8.2115.0`), 24-endpoint official Anycast matrix rotation with progressive timeouts, parallel 3-probe HTTP verification, Wi-Fi cycle recovery, and `warp_state.json` restoration. |
 | `src/upgrade.go` | Self-updater, GitHub Releases tag query, binary asset download, atomic binary replacement. |
 
 ---
