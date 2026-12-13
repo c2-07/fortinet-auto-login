@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>forti (fortinet-auto-login) — Fortinet Captive Portal Auto-Login &amp; Cloudflare WARP CLI</title>
-  <meta name="description" content="Cross-platform Go CLI and background daemon for automatic Fortinet (FortiGate) captive portal login, proactive /keepalive session renewal, and Cloudflare WARP WireGuard connectivity on macOS, Linux, and Windows.">
+  <title>forti (fortinet-auto-login) — Fortinet Captive Portal Auto-Login CLI</title>
+  <meta name="description" content="Open-source Go CLI and background daemon for automatic Fortinet (FortiGate) captive portal login, /keepalive session renewal, and Cloudflare WARP WireGuard connectivity on macOS, Linux, and Windows.">
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#08090a">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="canonical" href="https://c2-07.github.io/fortinet-auto-login/">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,12 +15,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
   <meta property="og:type" content="website">
-  <meta property="og:title" content="forti (fortinet-auto-login) — Automatic Fortinet Captive Portal Login">
-  <meta property="og:description" content="Single-binary Go CLI &amp; OS background service that automates FortiGate Wi-Fi login (/fgtauth), keeps sessions alive (/keepalive), and resolves Cloudflare WARP WireGuard connectivity on FortiGate networks.">
+  <meta property="og:title" content="forti (fortinet-auto-login) — Fortinet Captive Portal Auto-Login CLI">
+  <meta property="og:description" content="Single-binary Go CLI and OS background service for automatic FortiGate captive portal login (/fgtauth), session keepalive (/keepalive), and Cloudflare WARP WireGuard connectivity.">
   <meta property="og:url" content="https://c2-07.github.io/fortinet-auto-login/">
   <meta property="og:image" content="https://github.com/user-attachments/assets/87e70954-728b-4462-aa9d-c99ab4e67793">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="forti — Automatic Fortinet (FortiGate) Captive Portal Login CLI">
+  <meta name="twitter:title" content="forti — Fortinet Captive Portal Auto-Login CLI">
   <meta name="twitter:description" content="Auto-login to Fortinet Wi-Fi portals on macOS, Linux, and Windows with background keepalive and Cloudflare WARP WireGuard endpoint rotation.">
   <meta name="twitter:image" content="https://github.com/user-attachments/assets/87e70954-728b-4462-aa9d-c99ab4e67793">
 
@@ -102,858 +103,433 @@
 
   <style>
     :root {
-      --bg-canvas: #08090a;
-      --bg-surface: #0f1011;
-      --bg-surface-2: #141517;
-      --bg-elevated: rgba(255, 255, 255, 0.03);
-      --border-subtle: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.14);
-      --text-primary: #f7f8f8;
-      --text-secondary: #8a8f98;
-      --text-tertiary: #62666d;
-      --accent: #7170ff;
-      --accent-solid: #5e6ad2;
-      --green: #4cb782;
+      --bg: #08090a;
+      --surface: #0f1011;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.15);
+      --text: #f7f8f8;
+      --muted: #8a8f98;
+      --dim: #62666d;
       --amber: #f2994a;
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --radius-sm: 6px;
-      --radius-md: 10px;
-      --radius-lg: 14px;
     }
 
-    *, *::before, *::after {
-      box-sizing: border-box;
-    }
+    *, *::before, *::after { box-sizing: border-box; }
 
     html {
-      scroll-behavior: smooth;
-      background: var(--bg-canvas);
+      background: var(--bg);
       color-scheme: dark;
+      scroll-behavior: smooth;
     }
 
     body {
       margin: 0;
       font-family: var(--font-sans);
-      font-size: 15px;
-      line-height: 1.6;
-      color: var(--text-primary);
-      background: var(--bg-canvas);
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--text);
+      background: var(--bg);
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       font-feature-settings: "cv01", "ss03";
-      overflow-x: hidden;
     }
 
-    /* Subtle Linear ambient top glow */
-    .ambient-glow {
+    .glow {
       position: fixed;
       inset: 0 0 auto 0;
-      height: 540px;
+      height: 360px;
       pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(ellipse 65% 45% at 50% -12%, rgba(113, 112, 255, 0.14), transparent 70%),
-        radial-gradient(ellipse 40% 30% at 80% 0%, rgba(76, 183, 130, 0.05), transparent 65%);
+      background: radial-gradient(ellipse 60% 50% at 50% -20%, rgba(113, 112, 255, 0.1), transparent 72%);
     }
 
     a {
-      color: inherit;
+      color: var(--text);
       text-decoration: none;
-      transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+      transition: color 0.15s ease, border-color 0.15s ease;
     }
 
-    code, pre {
-      font-family: var(--font-mono);
-    }
+    code, pre { font-family: var(--font-mono); }
 
-    /* Sticky Linear-style Navbar */
-    .navbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      height: 56px;
-      background: rgba(8, 9, 10, 0.78);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .nav-inner {
-      max-width: 1040px;
-      height: 100%;
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 740px;
       margin: 0 auto;
       padding: 0 24px;
+    }
+
+    /* Minimal Top Bar */
+    .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 24px;
+      padding: 24px 0;
+      font-size: 13px;
+      border-bottom: 1px solid var(--border);
     }
 
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 500;
-      font-size: 14px;
-      letter-spacing: -0.015em;
-      color: var(--text-primary);
-    }
-
-    .brand-mark {
-      width: 22px;
-      height: 22px;
-      border-radius: 6px;
-      display: grid;
-      place-items: center;
-      background: linear-gradient(180deg, #27282d 0%, #15161a 100%);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    .topbar-name {
       font-family: var(--font-mono);
-      font-size: 11px;
       font-weight: 500;
-      color: var(--text-primary);
+      color: var(--text);
+      letter-spacing: -0.02em;
     }
 
-    .nav-links {
+    .topbar-links {
       display: flex;
-      align-items: center;
-      gap: 24px;
-      font-size: 13px;
-      color: var(--text-secondary);
+      gap: 20px;
+      color: var(--muted);
     }
 
-    .nav-links a:hover {
-      color: var(--text-primary);
-    }
-
-    .nav-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 30px;
-      padding: 0 12px;
-      border-radius: var(--radius-sm);
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--text-primary);
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid var(--border-subtle);
-    }
-
-    .nav-cta:hover {
-      background: rgba(255, 255, 255, 0.11);
-      border-color: var(--border-strong);
-    }
-
-    /* Main Container */
-    main {
-      position: relative;
-      z-index: 1;
-      max-width: 1040px;
-      margin: 0 auto;
-      padding: 0 24px 96px;
-    }
+    .topbar-links a { color: var(--muted); }
+    .topbar-links a:hover { color: var(--text); }
 
     /* Hero */
     .hero {
-      padding: 84px 0 64px;
+      padding: 56px 0 40px;
     }
 
-    .release-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 12px 4px 8px;
-      border-radius: 999px;
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid var(--border-subtle);
-      margin-bottom: 24px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    .meta-line {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--dim);
+      margin-bottom: 14px;
     }
 
-    .release-pill:hover {
-      border-color: var(--border-strong);
-      color: var(--text-primary);
-    }
-
-    .status-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 8px rgba(76, 183, 130, 0.7);
-    }
-
-    .release-tag {
-      color: var(--text-primary);
-      font-weight: 500;
-    }
+    .meta-line a { color: var(--muted); }
+    .meta-line a:hover { color: var(--text); }
 
     h1 {
-      margin: 0 0 20px;
-      font-size: clamp(2.35rem, 5.2vw, 3.85rem);
+      margin: 0 0 14px;
+      font-size: clamp(1.9rem, 4vw, 2.55rem);
       font-weight: 500;
-      line-height: 1.07;
-      letter-spacing: -0.038em;
-      max-width: 18ch;
-      background: linear-gradient(180deg, #ffffff 15%, rgba(255, 255, 255, 0.68) 100%);
+      line-height: 1.12;
+      letter-spacing: -0.035em;
+      background: linear-gradient(180deg, #ffffff 20%, rgba(255, 255, 255, 0.72) 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
 
-    .hero-sub {
-      margin: 0 0 32px;
-      max-width: 58ch;
-      font-size: clamp(1rem, 1.8vw, 1.125rem);
-      line-height: 1.6;
-      color: var(--text-secondary);
-      letter-spacing: -0.011em;
-    }
-
-    .hero-sub strong {
-      color: var(--text-primary);
-      font-weight: 500;
-    }
-
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 44px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      height: 38px;
-      padding: 0 16px;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 500;
+    .hero p {
+      margin: 0 0 28px;
+      max-width: 60ch;
+      font-size: 15px;
+      color: var(--muted);
       letter-spacing: -0.01em;
-      cursor: pointer;
     }
 
-    .btn-primary {
-      background: var(--text-primary);
-      color: #08090a;
-      border: 1px solid transparent;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-    }
-
-    .btn-primary:hover {
-      background: #ffffff;
-    }
-
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--text-primary);
-      border: 1px solid var(--border-subtle);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    }
-
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: var(--border-strong);
-    }
-
-    .btn-ghost {
-      color: var(--text-secondary);
-      padding: 0 10px;
-    }
-
-    .btn-ghost:hover {
-      color: var(--text-primary);
-    }
-
-    /* Linear-style Command & Terminal Window */
-    .terminal-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
+    /* Minimal Install Box */
+    .install-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
       overflow: hidden;
-      box-shadow:
-        0 24px 60px rgba(0, 0, 0, 0.55),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
 
-    .terminal-header {
+    .install-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 14px;
-      background: rgba(255, 255, 255, 0.02);
-      border-bottom: 1px solid var(--border-subtle);
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.015);
     }
 
-    .tab-group {
-      display: inline-flex;
+    .tabs {
+      display: flex;
       gap: 4px;
-      background: rgba(255, 255, 255, 0.03);
-      padding: 3px;
-      border-radius: 8px;
-      border: 1px solid var(--border-subtle);
     }
 
-    .tab-btn {
+    .tab {
       border: none;
       background: transparent;
-      color: var(--text-secondary);
-      font-family: var(--font-sans);
-      font-size: 12.5px;
-      font-weight: 500;
-      padding: 5px 11px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: color 0.15s ease, background-color 0.15s ease;
-    }
-
-    .tab-btn[aria-selected="true"] {
-      background: rgba(255, 255, 255, 0.09);
-      color: var(--text-primary);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    }
-
-    .copy-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      border: 1px solid var(--border-subtle);
-      background: rgba(255, 255, 255, 0.03);
-      color: var(--text-secondary);
+      color: var(--muted);
       font-family: var(--font-sans);
       font-size: 12px;
       font-weight: 500;
-      padding: 5px 10px;
-      border-radius: 6px;
+      padding: 4px 9px;
+      border-radius: 5px;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
 
-    .copy-btn:hover {
-      color: var(--text-primary);
-      border-color: var(--border-strong);
+    .tab[aria-selected="true"] {
+      color: var(--text);
       background: rgba(255, 255, 255, 0.07);
     }
 
-    .terminal-body {
-      padding: 18px 20px;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      line-height: 1.7;
-      overflow-x: auto;
+    .copy-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 5px;
+      cursor: pointer;
     }
 
-    .cmd-line {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
+    .copy-btn:hover {
+      color: var(--text);
+      border-color: var(--border-hover);
+    }
+
+    .install-code {
+      padding: 14px 16px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.7;
+      overflow-x: auto;
       white-space: nowrap;
+      color: var(--text);
     }
 
     .prompt {
-      color: var(--text-tertiary);
+      color: var(--dim);
+      margin-right: 8px;
       user-select: none;
     }
 
-    .cmd-text {
-      color: var(--text-primary);
-    }
-
-    .cmd-comment {
-      color: var(--text-tertiary);
-    }
-
-    .terminal-divider {
-      height: 1px;
-      background: var(--border-subtle);
-      margin: 14px 0;
-    }
-
-    .term-out {
-      color: var(--text-secondary);
-      font-size: 12.5px;
-      line-height: 1.65;
-    }
-
-    .term-ok { color: var(--green); }
-    .term-accent { color: var(--accent); }
-    .term-dim { color: var(--text-tertiary); }
-
-    /* Section Header */
+    /* Sections */
     section {
-      padding-top: 84px;
-    }
-
-    .section-kicker {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      font-weight: 500;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 10px;
+      padding: 36px 0;
+      border-top: 1px solid var(--border);
     }
 
     h2 {
-      margin: 0 0 12px;
-      font-size: clamp(1.55rem, 3vw, 2.15rem);
-      font-weight: 500;
-      letter-spacing: -0.03em;
-      line-height: 1.18;
-      color: var(--text-primary);
-    }
-
-    .section-desc {
-      margin: 0 0 32px;
-      max-width: 60ch;
-      color: var(--text-secondary);
+      margin: 0 0 16px;
       font-size: 15px;
-    }
-
-    /* Hairline Bento Grid (Linear Signature) */
-    .bento-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      background: var(--border-subtle);
-      gap: 1px;
-    }
-
-    .bento-cell {
-      background: var(--bg-surface);
-      padding: 28px 26px;
-      transition: background-color 0.18s ease;
-    }
-
-    .bento-cell:hover {
-      background: var(--bg-surface-2);
-    }
-
-    .cell-label {
-      display: inline-block;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: var(--text-tertiary);
-      margin-bottom: 10px;
-    }
-
-    .bento-cell h3 {
-      margin: 0 0 8px;
-      font-size: 16px;
-      font-weight: 500;
-      letter-spacing: -0.02em;
-      color: var(--text-primary);
-    }
-
-    .bento-cell p {
-      margin: 0;
-      font-size: 14px;
-      color: var(--text-secondary);
-      line-height: 1.6;
-    }
-
-    /* Inline code pills */
-    p code, td code, li code {
-      font-size: 12.5px;
-      color: #d6dbe4;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border-subtle);
-      padding: 1px 6px;
-      border-radius: 5px;
-      white-space: nowrap;
-    }
-
-    /* Problems Table */
-    .table-wrap {
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      background: var(--bg-surface);
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    th {
-      text-align: left;
-      font-size: 12px;
-      font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-tertiary);
-      padding: 13px 18px;
-      background: rgba(255, 255, 255, 0.02);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    td {
-      padding: 16px 18px;
-      font-size: 14px;
-      color: var(--text-secondary);
-      border-bottom: 1px solid var(--border-subtle);
-      vertical-align: top;
-    }
-
-    td:first-child {
-      color: var(--text-primary);
-      font-weight: 500;
-      width: 34%;
-    }
-
-    td:last-child {
-      white-space: nowrap;
-    }
-
-    tr:last-child td {
-      border-bottom: none;
-    }
-
-    tbody tr:hover {
-      background: rgba(255, 255, 255, 0.018);
-    }
-
-    /* Compatibility Callout */
-    .compat-banner {
-      margin-top: 20px;
-      display: flex;
-      align-items: flex-start;
-      gap: 14px;
-      padding: 16px 18px;
-      border-radius: var(--radius-md);
-      background: rgba(242, 153, 74, 0.06);
-      border: 1px solid rgba(242, 153, 74, 0.24);
-      font-size: 13.5px;
-      color: #d6c5b3;
-    }
-
-    .compat-dot {
-      flex-shrink: 0;
-      width: 8px;
-      height: 8px;
-      margin-top: 7px;
-      border-radius: 50%;
-      background: var(--amber);
-      box-shadow: 0 0 8px rgba(242, 153, 74, 0.6);
-    }
-
-    .compat-banner strong {
-      color: var(--text-primary);
-      font-weight: 500;
-    }
-
-    /* FAQ Rows */
-    .faq-list {
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      background: var(--bg-surface);
-    }
-
-    .faq-item {
-      padding: 22px 24px;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .faq-item:last-child {
-      border-bottom: none;
-    }
-
-    .faq-item h3 {
-      margin: 0 0 8px;
-      font-size: 15.5px;
       font-weight: 500;
       letter-spacing: -0.015em;
-      color: var(--text-primary);
+      color: var(--text);
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.75;
+      overflow-x: auto;
+      color: var(--text);
+    }
+
+    .c { color: var(--dim); }
+
+    p code, li code, dd code {
+      font-size: 12.5px;
+      color: #d6dbe4;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .note {
+      margin: 16px 0 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(242, 153, 74, 0.22);
+      background: rgba(242, 153, 74, 0.045);
+      font-size: 13px;
+      color: #cbbba8;
+    }
+
+    .note strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* Minimal Key-Value Lists */
+    .row-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .row-list li {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 16px;
+      align-items: baseline;
+    }
+
+    .row-list li:first-child { padding-top: 0; }
+    .row-list li:last-child { border-bottom: none; padding-bottom: 0; }
+
+    .row-key {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .row-val {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Minimal FAQ */
+    .faq-item {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .faq-item:first-of-type { padding-top: 0; }
+    .faq-item:last-of-type { border-bottom: none; padding-bottom: 0; }
+
+    .faq-item h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: var(--text);
     }
 
     .faq-item p {
       margin: 0;
-      font-size: 14px;
-      color: var(--text-secondary);
-      line-height: 1.65;
+      font-size: 13.5px;
+      color: var(--muted);
     }
 
-    /* Docs Link Grid */
-    .docs-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
+    /* Minimal Docs Links */
+    .doc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
     }
 
-    .doc-link {
+    .doc-list li {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .doc-list li:last-child { border-bottom: none; }
+
+    .doc-list a {
       display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 18px 20px;
-      border-radius: var(--radius-md);
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    }
-
-    .doc-link:hover {
-      background: var(--bg-surface-2);
-      border-color: var(--border-strong);
-    }
-
-    .doc-title {
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--text-primary);
-      display: flex;
-      align-items: center;
       justify-content: space-between;
-    }
-
-    .doc-arrow {
-      color: var(--text-tertiary);
-      font-size: 13px;
-    }
-
-    .doc-link:hover .doc-arrow {
-      color: var(--text-primary);
-    }
-
-    .doc-desc {
-      font-size: 13px;
-      color: var(--text-secondary);
-      line-height: 1.5;
-    }
-
-    /* Footer */
-    footer {
-      border-top: 1px solid var(--border-subtle);
-      padding: 28px 24px 44px;
-      max-width: 1040px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
+      align-items: baseline;
       gap: 16px;
-      font-size: 13px;
-      color: var(--text-tertiary);
+      padding: 10px 0;
+      font-size: 13.5px;
     }
 
-    .footer-links {
+    .doc-list a span:last-child {
+      color: var(--dim);
+      font-size: 12.5px;
+    }
+
+    .doc-list a:hover span:last-child {
+      color: var(--muted);
+    }
+
+    footer {
+      padding: 28px 0 48px;
+      border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
-      gap: 20px;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--dim);
     }
 
-    .footer-links a:hover {
-      color: var(--text-primary);
-    }
+    footer a { color: var(--dim); }
+    footer a:hover { color: var(--text); }
+    .footer-links { display: flex; gap: 16px; }
 
-    /* Subtle entrance motion */
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .reveal {
-      animation: fadeUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-    }
-    .reveal-delay-1 { animation-delay: 0.06s; }
-    .reveal-delay-2 { animation-delay: 0.12s; }
-    .reveal-delay-3 { animation-delay: 0.18s; }
-
-    @media (prefers-reduced-motion: reduce) {
-      .reveal, .reveal-delay-1, .reveal-delay-2, .reveal-delay-3 {
-        animation: none;
-      }
-    }
-
-    @media (max-width: 760px) {
-      .nav-links { display: none; }
-      .hero { padding: 52px 0 40px; }
-      .bento-grid { grid-template-columns: 1fr; }
-      .docs-grid { grid-template-columns: 1fr; }
-      td:first-child { width: auto; }
-      table, thead, tbody, th, td, tr { display: block; }
-      thead { display: none; }
-      tr { border-bottom: 1px solid var(--border-subtle); padding: 12px 0; }
-      tr:last-child { border-bottom: none; }
-      td { border: none; padding: 5px 16px; }
+    @media (max-width: 640px) {
+      .hero { padding: 40px 0 32px; }
+      .row-list li { grid-template-columns: 1fr; gap: 4px; }
+      .doc-list a { flex-direction: column; gap: 2px; }
     }
   </style>
 </head>
 <body>
-  <div class="ambient-glow" aria-hidden="true"></div>
+  <div class="glow" aria-hidden="true"></div>
 
-  <nav class="navbar" aria-label="Primary">
-    <div class="nav-inner">
-      <a class="brand" href="#">
-        <span class="brand-mark" aria-hidden="true">f&gt;</span>
-        <span>forti</span>
-      </a>
-      <div class="nav-links">
-        <a href="#install">Install</a>
-        <a href="#problems-solved">Troubleshooting</a>
-        <a href="#features">Capabilities</a>
+  <div class="wrap">
+    <nav class="topbar" aria-label="Primary">
+      <a class="topbar-name" href="#">forti</a>
+      <div class="topbar-links">
+        <a href="https://github.com/c2-07/fortinet-auto-login">GitHub</a>
+        <a href="https://github.com/c2-07/fortinet-auto-login/releases/latest">Releases</a>
         <a href="#faq">FAQ</a>
         <a href="#docs">Docs</a>
       </div>
-      <a class="nav-cta" href="https://github.com/c2-07/fortinet-auto-login">
-        GitHub &rarr;
-      </a>
-    </div>
-  </nav>
+    </nav>
 
-  <main>
     <header class="hero">
-      <a class="release-pill reveal" href="https://github.com/c2-07/fortinet-auto-login/releases/latest">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span class="release-tag">v3.5.1</span>
-        <span>Progressive WARP timeouts &amp; parallel probes &rarr;</span>
-      </a>
-
-      <h1 class="reveal reveal-delay-1">Zero-touch Fortinet portal login for every OS</h1>
-
-      <p class="hero-sub reveal reveal-delay-2">
-        <strong>forti</strong> (<code>fortinet-auto-login</code>) is a single-binary Go CLI and native background daemon for <strong>macOS, Linux, and Windows</strong>. It automates FortiGate <code>/fgtauth</code> authentication, renews sessions proactively via <code>/keepalive</code>, and gets <strong>Cloudflare WARP</strong> running over WireGuard on restrictive networks.
+      <div class="meta-line">
+        <a href="https://github.com/c2-07/fortinet-auto-login/releases/latest">v3.5.1</a> &middot; Go &middot; macOS / Linux / Windows &middot; MIT
+      </div>
+      <h1>fortinet-auto-login</h1>
+      <p>
+        CLI and background daemon that logs into Fortinet (FortiGate) captive portals automatically, keeps sessions alive with <code>/keepalive</code>, and rotates Cloudflare WARP WireGuard endpoints on restrictive Wi-Fi networks.
       </p>
 
-      <div class="hero-actions reveal reveal-delay-2">
-        <a class="btn btn-primary" href="#install">Install forti</a>
-        <a class="btn btn-secondary" href="https://github.com/c2-07/fortinet-auto-login">View on GitHub</a>
-        <a class="btn btn-ghost" href="./llms.txt">llms.txt &rarr;</a>
-      </div>
-
-      <div id="install" class="terminal-card reveal reveal-delay-3">
-        <div class="terminal-header">
-          <div class="tab-group" role="tablist" aria-label="Operating system installer">
-            <button class="tab-btn" role="tab" aria-selected="true" data-os="unix">macOS &amp; Linux</button>
-            <button class="tab-btn" role="tab" aria-selected="false" data-os="windows">Windows (PowerShell)</button>
+      <div class="install-box">
+        <div class="install-bar">
+          <div class="tabs" role="tablist" aria-label="Operating system">
+            <button class="tab" role="tab" aria-selected="true" data-os="unix">macOS &amp; Linux</button>
+            <button class="tab" role="tab" aria-selected="false" data-os="windows">Windows</button>
           </div>
-          <button class="copy-btn" type="button" id="copy-install">Copy command</button>
+          <button class="copy-btn" type="button" id="copy-btn">Copy</button>
         </div>
-
-        <div class="terminal-body">
-          <div class="cmd-line">
-            <span class="prompt">$</span>
-            <span class="cmd-text" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.sh | bash</span>
-          </div>
-          <div class="cmd-line">
-            <span class="prompt">$</span>
-            <span class="cmd-text">forti &amp;&amp; forti service install</span>
-            <span class="cmd-comment"># save creds (0600) &amp; enable background daemon</span>
-          </div>
-
-          <div class="terminal-divider"></div>
-
-          <div class="term-out">
-            <div><span class="term-ok">[OK]</span>     Fortinet gateway detected <span class="term-dim">(192.168.55.253:1003)</span></div>
-            <div><span class="term-ok">[OK]</span>     Authenticated via <code>/fgtauth</code> · proactive <code>/keepalive</code> armed</div>
-            <div><span class="term-accent">[WARP]</span>   Connected via 162.159.192.1:500 <span class="term-dim">(WireGuard · parallel HTTP verified)</span></div>
-          </div>
+        <div class="install-code">
+          <span class="prompt">$</span><span id="install-cmd">curl -fsSL https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.sh | bash</span>
         </div>
       </div>
     </header>
 
-    <section id="problems-solved">
-      <div class="section-kicker">Diagnostics &amp; Resolution</div>
-      <h2>Built for real FortiGate pain points</h2>
-      <p class="section-desc">
-        Every feature targets a concrete campus or enterprise Wi-Fi failure mode — from silent session drops to UDP-blackholed Cloudflare WARP tunnels.
-      </p>
+    <main>
+      <section id="usage">
+        <h2>Usage</h2>
+        <pre><code>forti                               <span class="c"># log in &amp; save credentials locally (0600)</span>
+forti service install               <span class="c"># auto-login in background (launchd / systemd / Task Scheduler)</span>
+forti status                        <span class="c"># check internet, FortiGate gateway, and active session</span>
+forti -ssid "Campus-WiFi,Hostel-5G" <span class="c"># restrict auto-login to specific Wi-Fi SSIDs</span>
+forti config set-host 10.0.0.1:1003 <span class="c"># use a custom campus gateway host</span>
+forti warp                          <span class="c"># connect Cloudflare WARP via WireGuard Anycast rotation</span>
+forti warp disconnect               <span class="c"># disconnect WARP &amp; restore original settings</span>
+forti logs -f                       <span class="c"># stream background logs</span>
+forti upgrade / forti uninstall     <span class="c"># update in-place or remove completely</span></code></pre>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Symptom / Error Signature</th>
-              <th>How forti Resolves It</th>
-              <th>Command</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>FortiGate captive portal keeps timing out or logging you out after sleep</td>
-              <td>Native <code>launchd</code> / <code>systemd</code> / Task Scheduler daemon monitors local interfaces every <code>2s</code> (zero packets), runs lightweight <code>10s</code> HTTP <code>204</code> probes, and refreshes <code>/keepalive?&lt;magic&gt;</code> proactively.</td>
-              <td><code>forti service install</code></td>
-            </tr>
-            <tr>
-              <td>Fortinet login page won't open or DNS fails before authentication</td>
-              <td>Probes the FortiGate gateway directly on port <code>1000</code> and submits credentials to <code>/fgtauth</code> with extracted <code>magic</code> tokens without a browser.</td>
-              <td><code>forti</code></td>
-            </tr>
-            <tr>
-              <td>Cloudflare WARP stuck on <code>Connecting</code> or <code>Connected</code> with <code>Received: 0B</code></td>
-              <td>Switches <code>warp-cli</code> from MASQUE to WireGuard, disables blocked internal connectivity checks, rotates 24 official Cloudflare endpoints (UDP <code>500</code>, <code>4500</code>, <code>1701</code>, <code>2408</code>) with progressive <code>3s–8s</code> timeouts, and verifies live HTTP traffic in parallel.</td>
-              <td><code>forti warp</code></td>
-            </tr>
-            <tr>
-              <td>Active or stuck WARP tunnel blocks Fortinet portal re-authentication</td>
-              <td>Automatically disconnects <code>warp-cli</code> before portal login and reconnects via <code>forti warp</code> once authenticated (only if WARP was previously active).</td>
-              <td><code>Automatic</code></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="compat-banner" role="note">
-        <span class="compat-dot" aria-hidden="true"></span>
-        <div>
-          <strong>Cloudflare WARP Version Compatibility:</strong> <code>forti warp</code> mode currently works <strong>only with Cloudflare WARP CLI <code>2026.8.2115.0</code></strong> (build <code>2026-10-19</code>). Verify your version via <code>warp-cli --version</code>. Standard Fortinet captive portal login and background keepalive work independently without WARP.
+        <div class="note" role="note">
+          <strong>WARP version note:</strong> <code>forti warp</code> currently works only with <strong>Cloudflare WARP CLI <code>2026.8.2115.0</code></strong> (build <code>2026-10-19</code>). Check with <code>warp-cli --version</code>. Standard Fortinet portal login and background keepalive do not require WARP.
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="features">
-      <div class="section-kicker">Architecture</div>
-      <h2>Engineered to stay invisible</h2>
-      <p class="section-desc">
-        One compiled Go binary with a single runtime dependency, OS-native daemons, strict advisory locking, and zero browser automation.
-      </p>
+      <section id="issues">
+        <h2>What it handles</h2>
+        <ul class="row-list">
+          <li>
+            <span class="row-key">Session timeouts &amp; wake</span>
+            <span class="row-val">Watches local network interfaces and clock jumps every <code>2s</code> (zero packets), runs lightweight <code>10s</code> HTTP <code>204</code> probes, and refreshes <code>/keepalive?&lt;magic&gt;</code> before expiry.</span>
+          </li>
+          <li>
+            <span class="row-key">Blocked DNS / no browser</span>
+            <span class="row-val">Falls back to probing the FortiGate gateway directly on port <code>1000</code> and submits credentials to <code>/fgtauth</code> with extracted <code>magic</code> tokens.</span>
+          </li>
+          <li>
+            <span class="row-key">WARP stuck / <code>Received: 0B</code></span>
+            <span class="row-val">Switches <code>warp-cli</code> from MASQUE to WireGuard, disables blocked internal connectivity checks, sweeps 24 official endpoints (UDP <code>500</code>, <code>4500</code>, <code>1701</code>, <code>2408</code>) with progressive <code>3s–8s</code> timeouts, and runs 3 parallel HTTP probes.</span>
+          </li>
+          <li>
+            <span class="row-key">WARP blocking portal login</span>
+            <span class="row-val">Disconnects an active or stuck WARP tunnel before Fortinet login, then reconnects via <code>forti warp</code> once authenticated.</span>
+          </li>
+        </ul>
+      </section>
 
-      <div class="bento-grid">
-        <article class="bento-cell">
-          <span class="cell-label">01 / OS DAEMON</span>
-          <h3>Native background services</h3>
-          <p>Installs as a macOS <code>launchd</code> LaunchAgent, Linux user <code>systemd</code> unit, or UTF-16LE Windows Task Scheduler task — hidden window, works on battery, no 72-hour stop limit.</p>
-        </article>
-        <article class="bento-cell">
-          <span class="cell-label">02 / MULTI-CAMPUS</span>
-          <h3>SSID allow-list &amp; custom gateways</h3>
-          <p>Restrict auto-login to campus Wi-Fi via <code>forti -ssid "Campus-WiFi"</code> and configure any Fortinet gateway IP or port with <code>forti config set-host &lt;ip:port&gt;</code>.</p>
-        </article>
-        <article class="bento-cell">
-          <span class="cell-label">03 / VERIFICATION</span>
-          <h3>Progressive &amp; parallel WARP checks</h3>
-          <p>Sweeps 24 official WireGuard Anycast endpoints with progressive <code>3s &rarr; 8s</code> connect windows and 3 concurrent HTTP probes (<code>1.1.1.1</code>, Firefox portal, Cloudflare <code>204</code>) capped at a single <code>3s</code> timeout.</p>
-        </article>
-        <article class="bento-cell">
-          <span class="cell-label">04 / LIFECYCLE</span>
-          <h3>Local-only security &amp; clean removal</h3>
-          <p>Credentials stay in <code>~/.fortinet-autologin/</code> with <code>0600</code> permissions. Stream logs via <code>forti logs -f</code>, self-update with <code>forti upgrade</code>, or remove everything with <code>forti uninstall</code>.</p>
-        </article>
-      </div>
-    </section>
+      <section id="faq">
+        <h2>FAQ</h2>
 
-    <section id="faq">
-      <div class="section-kicker">FAQ</div>
-      <h2>Frequently asked questions</h2>
-      <p class="section-desc">
-        Direct answers to the most common Fortinet captive portal and Cloudflare WARP troubleshooting questions.
-      </p>
-
-      <div class="faq-list">
         <article class="faq-item">
           <h3>How do I automatically log in to a Fortinet or FortiGate captive portal on macOS, Linux, or Windows?</h3>
           <p>Install forti using the one-line installer for your OS, run <code>forti</code> once to save your Fortinet portal credentials locally with 0600 user-only permissions, and run <code>forti service install</code>. It registers a native background service (launchd on macOS, systemd user service on Linux, or Task Scheduler on Windows) that automatically detects captive portal redirects and logs you in without opening a browser.</p>
@@ -978,55 +554,31 @@
           <h3>How does forti keep a Fortinet Wi-Fi session alive without draining battery?</h3>
           <p>The background daemon checks local network interface snapshots and sleep/wake clock jumps every 2 seconds with zero network packets, runs a lightweight reused HTTP 204 probe (0-byte body) every 10 seconds, and sends proactive <code>/keepalive?&lt;magic&gt;</code> requests before the FortiGate session countdown expires.</p>
         </article>
+      </section>
+
+      <section id="docs">
+        <h2>Docs</h2>
+        <ul class="doc-list">
+          <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/FORTINET_PROTOCOL.md"><span>Fortinet Protocol</span><span>/fgtauth, magic tokens, port 1000, /keepalive</span></a></li>
+          <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/WARP_AUTO_ROTATION.md"><span>WARP Auto-Rotation</span><span>MASQUE SNI DPI, Received: 0B, 24 WireGuard endpoints</span></a></li>
+          <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CROSS_PLATFORM_DAEMON.md"><span>Background Daemon</span><span>launchd, systemd, Windows Task Scheduler</span></a></li>
+          <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CAMPUS_CUSTOMIZATION.md"><span>Campus Customization</span><span>custom gateways, env vars, probe failover</span></a></li>
+          <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/ARCHITECTURE.md"><span>Architecture</span><span>package layout &amp; file locking</span></a></li>
+          <li><a href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/TECHNICAL_SPEC.md"><span>Technical Spec</span><span>platforms, CLI flags, permissions</span></a></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      <span>c2-07 &middot; MIT License</span>
+      <div class="footer-links">
+        <a href="https://github.com/c2-07/fortinet-auto-login">GitHub</a>
+        <a href="https://github.com/c2-07/fortinet-auto-login/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="./sitemap.xml">sitemap.xml</a>
       </div>
-    </section>
-
-    <section id="docs">
-      <div class="section-kicker">Technical Reference</div>
-      <h2>Deep-dive documentation</h2>
-      <p class="section-desc">
-        Protocol reverse-engineering notes, WireGuard endpoint diagnostics, and cross-platform service specifications.
-      </p>
-
-      <div class="docs-grid">
-        <a class="doc-link" href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/FORTINET_PROTOCOL.md">
-          <span class="doc-title">Fortinet Protocol <span class="doc-arrow">&rarr;</span></span>
-          <span class="doc-desc"><code>/fgtauth</code> handshake, magic tokens, port 1000 fallback, and <code>/keepalive</code>.</span>
-        </a>
-        <a class="doc-link" href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/WARP_AUTO_ROTATION.md">
-          <span class="doc-title">WARP Auto-Rotation <span class="doc-arrow">&rarr;</span></span>
-          <span class="doc-desc">MASQUE SNI DPI analysis, <code>Received: 0B</code> blackholes, and 24 WireGuard endpoints.</span>
-        </a>
-        <a class="doc-link" href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CROSS_PLATFORM_DAEMON.md">
-          <span class="doc-title">Background Daemon <span class="doc-arrow">&rarr;</span></span>
-          <span class="doc-desc">macOS <code>launchd</code>, Linux <code>systemd</code>, and Windows Task Scheduler internals.</span>
-        </a>
-        <a class="doc-link" href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/CAMPUS_CUSTOMIZATION.md">
-          <span class="doc-title">Campus Setup <span class="doc-arrow">&rarr;</span></span>
-          <span class="doc-desc">Custom gateway hosts, environment overrides, and multi-endpoint probe failover.</span>
-        </a>
-        <a class="doc-link" href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/ARCHITECTURE.md">
-          <span class="doc-title">System Architecture <span class="doc-arrow">&rarr;</span></span>
-          <span class="doc-desc">Package map, advisory file locking, and daemon state flows.</span>
-        </a>
-        <a class="doc-link" href="https://github.com/c2-07/fortinet-auto-login/blob/main/docs/TECHNICAL_SPEC.md">
-          <span class="doc-title">Technical Spec <span class="doc-arrow">&rarr;</span></span>
-          <span class="doc-desc">Supported platforms, CLI contract, and <code>0600</code> security model.</span>
-        </a>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <span>&copy; 2026 c2-07 &middot; MIT License</span>
-    <div class="footer-links">
-      <a href="https://github.com/c2-07/fortinet-auto-login">GitHub</a>
-      <a href="https://github.com/c2-07/fortinet-auto-login/releases/latest">Releases</a>
-      <a href="https://github.com/c2-07/fortinet-auto-login/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="./llms.txt">llms.txt</a>
-      <a href="./sitemap.xml">sitemap.xml</a>
-    </div>
-  </footer>
+    </footer>
+  </div>
 
   <script>
     (function () {
@@ -1035,25 +587,25 @@
         windows: "irm https://raw.githubusercontent.com/c2-07/fortinet-auto-login/main/install.ps1 | iex"
       };
       var cmdEl = document.getElementById("install-cmd");
-      var copyBtn = document.getElementById("copy-install");
-      var tabs = document.querySelectorAll(".tab-btn");
-      var activeOS = "unix";
+      var copyBtn = document.getElementById("copy-btn");
+      var tabs = document.querySelectorAll(".tab");
+      var active = "unix";
 
       tabs.forEach(function (btn) {
         btn.addEventListener("click", function () {
-          activeOS = btn.getAttribute("data-os");
+          active = btn.getAttribute("data-os");
           tabs.forEach(function (t) {
             t.setAttribute("aria-selected", t === btn ? "true" : "false");
           });
-          cmdEl.textContent = cmds[activeOS];
+          cmdEl.textContent = cmds[active];
         });
       });
 
       copyBtn.addEventListener("click", function () {
         if (!navigator.clipboard) return;
-        navigator.clipboard.writeText(cmds[activeOS]).then(function () {
+        navigator.clipboard.writeText(cmds[active]).then(function () {
           copyBtn.textContent = "Copied";
-          setTimeout(function () { copyBtn.textContent = "Copy command"; }, 1600);
+          setTimeout(function () { copyBtn.textContent = "Copy"; }, 1400);
         });
       });
     })();
